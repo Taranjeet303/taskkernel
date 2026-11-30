@@ -25,7 +25,11 @@ class ExecutionResponse(BaseModel):
     started_at : datetime | None
     finished_at : datetime | None
     error_message : str | None
-
+    error_type : str | None
+    exception_type : str | None
+    error_line : int | None
+    error_col : int | None
+   
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -52,3 +56,22 @@ class ExecutionLogResponse(BaseModel):
     sequence: int
 
     model_config = ConfigDict(from_attributes=True)
+
+class PaginatedScriptResponse(BaseModel):
+    items : list[ScriptResponse]   
+    total : int 
+    limit : int
+    offset : int
+
+class PaginatedExecutionResponse(BaseModel):
+    items : list[ExecutionResponse]   
+    total : int 
+    limit : int
+    offset : int
+
+class PaginatedExecutionLogResponse(BaseModel):
+    items : list[ExecutionLogResponse]
+    limit : int
+    after_seq : int
+    next_after_seq : int
+    has_more : bool

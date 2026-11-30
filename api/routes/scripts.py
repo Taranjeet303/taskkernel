@@ -1,9 +1,9 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from api.schemas import ScriptCreate, ScriptResponse
+from api.schemas import ScriptCreate, ScriptResponse, PaginatedScriptResponse
 from db.session import get_db
 from models.models import Script
 
@@ -29,12 +29,38 @@ def create_script(
 
 
 
-@router.get("/scripts", response_model=list[ScriptResponse])
+@router.get("/scripts", response_model=PaginatedScriptResponse)
 def list_scripts(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db : Session = Depends(get_db)
 ):
-    scripts = db.query(Script).all()
-    return scripts
+    
+    # 1. Build the base query
+    query = db.query(Script)
+
+    # 2. Count total records before pagination
+    total = query.count()
+
+    # 3. Apply ordering and pagination
+    scripts = (
+        query
+        .order_by(
+            Script.created_at.desc(),
+            Script.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    # 4. Return paginated response
+    return {
+        "items": scripts,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 
