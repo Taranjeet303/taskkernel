@@ -1,12 +1,13 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from api.schemas import ExecutionResponse, ExecutionLogResponse, PaginatedExecutionResponse, PaginatedExecutionLogResponse
 from db.session import get_db
 from models.models import Script, Execution, ExecutionStatus, ExecutionLog
 from datetime import datetime, timezone, timedelta
+from pydantic import AwareDatetime
 
 from worker.tasks import run_script_execution_task
 router = APIRouter()
@@ -154,8 +155,37 @@ def list_executions(
     status: ExecutionStatus | None = Query(default=None),
     script_id: UUID | None = Query(default=None),
     error_type: str | None = Query(default=None),
+    started_after: AwareDatetime | None = Query(
+    default=None,
+    description=(
+        "Filter executions started on or after this timestamp. "
+        "Format: YYYY-MM-DDTHH:MM:SSZ (UTC) "
+        "or YYYY-MM-DDTHH:MM:SS+05:30 (IST). "
+        "Timezone is required."
+    ),
+    examples=["2026-11-20T00:00:00Z"]
+),
+    started_before: AwareDatetime | None = Query(
+    default=None,
+    description=(
+        "Filter executions started on or before this timestamp. "
+        "Format: YYYY-MM-DDTHH:MM:SSZ (UTC) "
+        "or YYYY-MM-DDTHH:MM:SS+05:30 (IST). "
+        "Timezone is required."
+    ),
+    examples=["2026-11-25T23:59:59Z"]
+),
     db: Session = Depends(get_db),
 ):
+
+    # Validate date range
+    if started_after is not None and started_before is not None:
+        if started_after > started_before:
+            raise HTTPException(
+                status_code=422,
+                detail="started_after cannot be later than started_before"
+            )
+
     # 1. Clean up stale executions
     cleanup_stuck_executions(db)
 
@@ -178,12 +208,33 @@ def list_executions(
             Execution.error_type == error_type
         )
 
+    if started_after is not None:
+        query = query.filter(
+            Execution.started_at >= started_after
+        )
+
+    if started_before is not None:
+        query = query.filter(
+            Execution.started_at <= started_before
+        )    
+
     # 4. Count matching executions
     total = query.count()
 
     # 5. Apply ordering and pagination
     executions = (
         query
+        .options(
+        load_only(
+            Execution.id,
+            Execution.script_id,
+            Execution.status,
+            Execution.started_at,
+            Execution.finished_at,
+            Execution.error_type
+        )
+    )
+        
         .order_by(
             Execution.started_at.desc().nulls_last(),
             Execution.id.desc(),

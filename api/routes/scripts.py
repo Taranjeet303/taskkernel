@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from api.schemas import ScriptCreate, ScriptResponse, PaginatedScriptResponse
 from db.session import get_db
@@ -33,18 +33,37 @@ def create_script(
 def list_scripts(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    name: str | None = Query(
+    default=None,
+    min_length=1,
+    max_length=255,
+    description="Case-insensitive search by script name"
+),
     db : Session = Depends(get_db)
 ):
     
     # 1. Build the base query
     query = db.query(Script)
 
+    # Apply optional filtering
+    if name is not None:
+        query = query.filter(
+        Script.name.icontains(name, autoescape=True)
+    )
+
     # 2. Count total records before pagination
     total = query.count()
 
     # 3. Apply ordering and pagination
     scripts = (
-        query
+         query
+         .options(
+         load_only(
+            Script.id,
+            Script.name,
+            Script.created_at
+        )
+    )
         .order_by(
             Script.created_at.desc(),
             Script.id.desc(),

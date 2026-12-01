@@ -10,28 +10,34 @@ class ScriptCreate(BaseModel):
     name : str
     source : str    
 
-class ScriptResponse(BaseModel):
-    id : UUID
-    name : str
-    source : str
-    created_at : datetime
+class ScriptSummary(BaseModel):
+    id: UUID
+    name: str
+    created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
-class ExecutionResponse(BaseModel):
-    id : UUID
-    script_id : UUID
-    status : ExecutionStatus
-    started_at : datetime | None
-    finished_at : datetime | None
-    error_message : str | None
-    error_type : str | None
-    exception_type : str | None
-    error_line : int | None
-    error_col : int | None
-   
+
+class ScriptResponse(ScriptSummary):
+    source: str
+
+
+class ExecutionSummary(BaseModel):
+    id: UUID
+    script_id: UUID
+    status: ExecutionStatus
+    started_at: datetime | None
+    finished_at: datetime | None
+    error_type: str | None
+
     model_config = ConfigDict(from_attributes=True)
 
+
+class ExecutionResponse(ExecutionSummary):
+    error_message: str | None
+    exception_type: str | None
+    error_line: int | None
+    error_col: int | None
 
 class ExecutionLogResponse(BaseModel):
     id: UUID
@@ -58,13 +64,13 @@ class ExecutionLogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class PaginatedScriptResponse(BaseModel):
-    items : list[ScriptResponse]   
+    items : list[ScriptSummary]   
     total : int 
     limit : int
     offset : int
 
 class PaginatedExecutionResponse(BaseModel):
-    items : list[ExecutionResponse]   
+    items : list[ExecutionSummary]   
     total : int 
     limit : int
     offset : int
