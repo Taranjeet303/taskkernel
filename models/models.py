@@ -3,6 +3,7 @@ from enum import Enum
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, Text, String, JSON
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -154,6 +155,16 @@ class ExecutionLog(Base):
         nullable=False
     )
 
+    step_index: Mapped[int | None] =mapped_column(
+        Integer, 
+        nullable=True
+    )
+    
+    attempt: Mapped[int | None] =mapped_column(
+        Integer, 
+        nullable=True
+    )
+
     event_type: Mapped[str] = mapped_column(
         String(50),
         nullable=False
@@ -185,12 +196,17 @@ class ExecutionLog(Base):
     )
 
     args: Mapped[dict | None] = mapped_column(
-        JSON,
+        JSONB,
         nullable=True
     )
 
     result_summary: Mapped[dict | None] = mapped_column(
-        JSON,
+        JSONB,
+        nullable=True
+    )
+
+    event_metadata: Mapped[dict| None] = mapped_column(
+        JSONB,
         nullable=True
     )
 
