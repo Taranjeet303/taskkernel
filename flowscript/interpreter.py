@@ -33,6 +33,9 @@ class Interpreter:
         self.tasks = {}
         self.log_callback = log_callback
         self.current_step = None
+        self.step_counter = 0
+        self.current_step_index: int | None = None
+        self.current_attempt: int | None = None
         self.in_on_fail = False
         self.retry_disabled = False
 
@@ -41,10 +44,22 @@ class Interpreter:
         self.executed_statements = 0
 
     def emit_log(self, event: dict):
-
         if self.log_callback:
             try:
-                self.log_callback(event)
+                enriched_event = event.copy()
+
+                enriched_event.setdefault(
+                    "step_index",
+                    self.current_step_index
+                )
+
+                enriched_event.setdefault(
+                    "attempt",
+                    self.current_attempt
+                )
+
+                self.log_callback(enriched_event)
+
             except Exception:
                 # Logging failures must not interrupt workflow execution.
                 pass
@@ -494,17 +509,32 @@ class Interpreter:
         retries_used = 0
 
         while True:
+            self.current_attempt = retries_used + 1
+            attempt_start_time = time.perf_counter()
+
+            self.emit_log({
+                "type": "attempt",
+                "step": item.label,
+                "message": f"Attempt {self.current_attempt} started",
+                "status": "started",
+                "line": item.line,
+                "col": item.col,
+                "timestamp": time.time(),
+            })
+
             step_env = Environment(parent=flow_env)
 
             try:
                 self.execute_block(item.body, step_env)
 
-                duration_ms = int((time.time() - start_time) * 1000)
+                duration_ms = int(
+                    (time.perf_counter() - attempt_start_time) * 1000
+                )
 
                 self.emit_log({
-                    "type": "step",
+                    "type": "attempt",
                     "step": item.label,
-                    "message": "Step completed",
+                    "message": f"Attempt {self.current_attempt} completed",
                     "status": "success",
                     "line": item.line,
                     "col": item.col,
@@ -517,13 +547,17 @@ class Interpreter:
             except FlowRuntimeError as error:
 
                 self.emit_log({
-                    "type": "step",
+                    "type": "attempt",
                     "step": item.label,
-                    "message": f"Step failed: {error.message}",
+                    "message": (
+                        f"Attempt {self.current_attempt} failed: {error.message}"
+                    ),
                     "status": "failed",
                     "line": item.line,
                     "col": item.col,
-                    "duration_ms": int((time.time() - start_time) * 1000),
+                    "duration_ms": int(
+                        (time.perf_counter() - attempt_start_time) * 1000
+                    ),
                     "timestamp": time.time(),
                 })
 
@@ -573,9 +607,11 @@ class Interpreter:
                     "step": item.label,
                     "message": f"Retrying after failure: {error.message}",
                     "status": "retrying",
-                    "attempt": retries_used + 1,
-                    "max_retries": retries_allowed,
-                    "delay_seconds": delay,
+                    "event_metadata": {
+                        "next_attempt": self.current_attempt + 1,
+                        "max_retries": retries_allowed,
+                        "delay_seconds": delay,
+                    },
                     "timestamp": time.time(),
                 })
 
@@ -611,6 +647,10 @@ class Interpreter:
 
     def run(self, program):
         """Execute all flows in the program in order."""
+        self.step_counter = 0
+        self.current_step_index = None
+        self.current_step = None
+        self.current_attempt = None
 
         if not program.flows:
             raise FlowRuntimeError(
@@ -642,18 +682,17 @@ class Interpreter:
 
                 # Steps get their own child scope.
                 if isinstance(item, StepDef):
-
-                    # Track which step is currently executing.
+                    self.step_counter += 1
+                    self.current_step_index = self.step_counter
                     self.current_step = item.label
 
                     try:
                         self.execute_step_with_retry(item, flow_env)
 
                     finally:
-                        # No step is currently active after this block.
                         self.current_step = None
-
-                # Ordinary statements directly inside the flow.
+                        self.current_step_index = None
+                        self.current_attempt = None
                 else:
                     self.execute(item, flow_env)
 
