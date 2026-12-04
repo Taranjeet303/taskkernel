@@ -58,6 +58,18 @@ class Interpreter:
                     self.current_attempt
                 )
 
+                if self.in_on_fail:
+                   metadata = dict(
+                      enriched_event.get("event_metadata") or {}
+                    )
+
+                   metadata.setdefault(
+                        "phase",
+                        "final_on_fail" if self.retry_disabled else "on_fail"
+                    )
+
+                   enriched_event["event_metadata"] = metadata
+
                 self.log_callback(enriched_event)
 
             except Exception:
@@ -504,7 +516,6 @@ class Interpreter:
         return None
  #------------------- flow execution----------------  
     def execute_step_with_retry(self, item, flow_env):
-        start_time = time.time()
         retries_allowed = 0
         retries_used = 0
 
@@ -542,7 +553,7 @@ class Interpreter:
                     "timestamp": time.time(),
                 })
 
-                return
+                return "success"
 
             except FlowRuntimeError as error:
 
@@ -573,18 +584,7 @@ class Interpreter:
                     self.execute_block(item.on_fail.body, fail_env)
 
                     # No retry requested: preserve existing recovery behavior.
-                    self.emit_log({
-                        "type": "step",
-                        "step": item.label,
-                        "message": "on_fail handler completed",
-                        "status": "recovered",
-                        "line": item.line,
-                        "col": item.col,
-                        "duration_ms": 0,
-                        "timestamp": time.time(),
-                    })
-
-                    return
+                    return "recovered"
 
                 except RetrySignal as signal:
 
@@ -595,7 +595,7 @@ class Interpreter:
                         # Retry limit reached. Run on_fail one final time.
                         self.in_on_fail = previous_state
                         self.run_final_on_fail(item, flow_env)
-                        return
+                        return "recovered"
 
                 finally:
                     self.in_on_fail = previous_state
@@ -630,16 +630,6 @@ class Interpreter:
         try:
             self.execute_block(item.on_fail.body, fail_env)
 
-            self.emit_log({
-                "type": "step",
-                "step": item.label,
-                "message": "Final on_fail handler completed after retries",
-                "status": "recovered",
-                "line": item.line,
-                "col": item.col,
-                "duration_ms": 0,
-                "timestamp": time.time(),
-            })
 
         finally:
             self.in_on_fail = previous_state
