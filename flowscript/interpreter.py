@@ -514,7 +514,92 @@ class Interpreter:
             return r.value
 
         return None
- #------------------- flow execution----------------  
+ #------------------- flow execution---------------- 
+    def execute_step(self, item, flow_env):
+        step_start_time = time.perf_counter()
+
+        self.emit_log({
+            "type": "step",
+            "step": item.label,
+            "attempt": None,
+            "message": "Step started",
+            "status": "started",
+            "line": item.line,
+            "col": item.col,
+            "timestamp": time.time(),
+        })
+
+        try:
+            outcome = self.execute_step_with_retry(
+                item, flow_env
+            )
+
+            if outcome not in ("success", "recovered"):
+                raise RuntimeError(
+                    "Unexpected step execution outcome."
+                )
+
+        except FlowRuntimeError as error:
+            self.emit_log({
+                "type": "step",
+                "step": item.label,
+                "attempt": None,
+                "message": f"Step failed: {error.message}",
+                "status": "failed",
+                "line": error.line,
+                "col": error.col,
+                "duration_ms": int(
+                    (time.perf_counter() - step_start_time) * 1000
+                ),
+                "event_metadata": {
+                    "error_type": "SCRIPT_ERROR",
+                    "exception_type": type(error).__name__,
+                },
+                "timestamp": time.time(),
+            })
+
+            raise
+
+        except Exception as error:
+            self.emit_log({
+                "type": "step",
+                "step": item.label,
+                "attempt": None,
+                "message": "Step failed due to an internal error",
+                "status": "failed",
+                "line": item.line,
+                "col": item.col,
+                "duration_ms": int(
+                    (time.perf_counter() - step_start_time) * 1000
+                ),
+                "event_metadata": {
+                    "error_type": "SYSTEM_ERROR",
+                    "exception_type": type(error).__name__,
+                },
+                "timestamp": time.time(),
+            })
+
+            raise
+
+        else:
+            self.emit_log({
+                "type": "step",
+                "step": item.label,
+                "attempt": None,
+                "message": (
+                    "Step completed"
+                    if outcome == "success"
+                    else "Step recovered"
+                ),
+                "status": outcome,
+                "line": item.line,
+                "col": item.col,
+                "duration_ms": int(
+                    (time.perf_counter() - step_start_time) * 1000
+                ),
+                "timestamp": time.time(),
+            })
+
     def execute_step_with_retry(self, item, flow_env):
         retries_allowed = 0
         retries_used = 0
@@ -618,6 +703,30 @@ class Interpreter:
                 time.sleep(delay)
                 retries_used += 1   
 
+            except Exception as error:
+                self.emit_log({
+                    "type": "attempt",
+                    "step": item.label,
+                    "message": (
+                        f"Attempt {self.current_attempt} failed "
+                        "due to an internal error"
+                    ),
+                    "status": "failed",
+                    "line": item.line,
+                    "col": item.col,
+                    "duration_ms": int(
+                        (time.perf_counter() - attempt_start_time) * 1000
+                    ),
+                    "event_metadata": {
+                        "error_type": "SYSTEM_ERROR",
+                        "exception_type": type(error).__name__,
+                    },
+                    "timestamp": time.time(),
+                })
+
+                raise    
+
+
     def run_final_on_fail(self, item, flow_env):
         fail_env = Environment(parent=flow_env)
 
@@ -677,7 +786,7 @@ class Interpreter:
                     self.current_step = item.label
 
                     try:
-                        self.execute_step_with_retry(item, flow_env)
+                        self.execute_step(item, flow_env)
 
                     finally:
                         self.current_step = None
