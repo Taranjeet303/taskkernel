@@ -8,10 +8,12 @@ from db.session import get_db
 from models.models import Script, Execution, ExecutionStatus, ExecutionLog
 from datetime import datetime, timezone, timedelta
 from pydantic import AwareDatetime
-
+from api.services.trace_builder import build_execution_trace
+from api.schemas import ExecutionTraceResponse
 from worker.tasks import run_script_execution_task
 router = APIRouter()
 
+MAX_TRACE_LOGS = 5000
 # Maximum time an execution can remain RUNNING before being considered stuck.
 EXECUTION_TIMEOUT_SECONDS = 360
 
@@ -306,3 +308,46 @@ def get_execution_logs(
         "next_after_seq": next_after_seq,
         "has_more": has_more,
     }
+
+@router.get(
+    "/{execution_id}/trace",
+    response_model=ExecutionTraceResponse,
+)
+def get_execution_trace(
+    execution_id: UUID,
+    db: Session = Depends(get_db),
+):
+
+    execution = db.query(Execution).filter(
+        Execution.id == execution_id
+    ).first()
+
+    if execution is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Execution not found",
+        )
+
+    cleanup_stuck_execution(db, execution)
+
+    logs = (
+        db.query(ExecutionLog)
+        .filter(
+            ExecutionLog.execution_id == execution_id
+        )
+        .order_by(ExecutionLog.sequence.asc())
+        .limit(MAX_TRACE_LOGS + 1)
+        .all()
+    )
+
+    if len(logs) > MAX_TRACE_LOGS:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Execution trace exceeds the maximum "
+                "supported log count. Use the paginated "
+                "logs endpoint instead."
+            ),
+        )
+
+    return build_execution_trace(execution, logs)
