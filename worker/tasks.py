@@ -35,6 +35,8 @@ def make_log_callback(
             execution_id=execution_id,
 
             step=event.get("step", ""),
+            step_index=event.get("step_index"),
+            attempt=event.get("attempt"),
             event_type=event.get("type", "step"),
             name=event.get("name"),
 
@@ -46,14 +48,25 @@ def make_log_callback(
 
             args=event.get("args"),
             result_summary=event.get("result_summary"),
-
+            event_metadata=event.get("event_metadata"),
             duration_ms=event.get("duration_ms"),
 
             sequence=sequence,
         )
 
-        db.add(log_row)
-        db.commit()
+        try:
+            db.add(log_row)
+            db.commit()
+
+        except Exception:
+            db.rollback()
+
+            logger.exception(
+                "Failed to persist execution log for execution %s",
+                execution_id,
+            )
+
+            raise
 
     return callback
 
