@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 from datetime import datetime
 from models.models import ExecutionStatus
@@ -44,6 +44,8 @@ class ExecutionLogResponse(BaseModel):
     execution_id: UUID
 
     step: str
+    step_index: int | None = None
+    attempt: int | None = None
     event_type: str
     name: str | None
 
@@ -55,7 +57,7 @@ class ExecutionLogResponse(BaseModel):
 
     args: dict | None
     result_summary: dict | None
-
+    event_metadata: dict | None = None
     duration_ms: int | None
     timestamp: datetime
 
@@ -81,3 +83,54 @@ class PaginatedExecutionLogResponse(BaseModel):
     after_seq : int
     next_after_seq : int
     has_more : bool
+
+class TraceEvent(BaseModel):
+    sequence: int
+    event_type: str
+    name: str | None = None
+    message: str
+    status: str
+
+    line: int | None = None
+    col: int | None = None
+
+    args: dict | None = None
+    result_summary: dict | None = None
+    event_metadata: dict | None = None
+
+    duration_ms: int | None = None
+    timestamp: datetime
+
+    model_config = ConfigDict(from_attributes=True)    
+
+class AttemptTrace(BaseModel):
+    attempt: int
+    status: str
+
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    duration_ms: int | None = None
+
+    events: list[TraceEvent] = Field(default_factory=list)
+
+class StepTrace(BaseModel):
+    step_index: int
+    step: str
+    status: str
+
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    duration_ms: int | None = None
+
+    attempts: list[AttemptTrace] = Field(default_factory=list)
+    events: list[TraceEvent] = Field(default_factory=list)
+
+class ExecutionTraceResponse(ExecutionResponse):
+    duration_ms: int | None = None
+
+    steps: list[StepTrace] = Field(default_factory=list)
+    ungrouped_events: list[TraceEvent] = Field(
+        default_factory=list
+    )
+
+    trace_complete: bool
