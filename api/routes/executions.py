@@ -262,6 +262,16 @@ def get_execution_logs(
     execution_id: UUID,
     limit: int = Query(default=20, ge=1, le=100),
     after_seq: int = Query(default=0, ge=0),
+    event_type: str | None = Query(
+    default=None,
+    min_length=1,
+    max_length=50,
+),
+    status: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=50,
+    ),
     db: Session = Depends(get_db),
 ):
     # 1. Verify execution exists
@@ -278,17 +288,27 @@ def get_execution_logs(
         )
 
     # 2. Fetch logs after the cursor
-    logs = (
-        db.query(ExecutionLog)
-        .filter(
-            ExecutionLog.execution_id == execution_id,
-            ExecutionLog.sequence > after_seq,
+    query = db.query(ExecutionLog).filter(
+    ExecutionLog.execution_id == execution_id,
+    ExecutionLog.sequence > after_seq,
+)
+
+    if event_type is not None:
+        query = query.filter(
+            ExecutionLog.event_type == event_type
         )
+
+    if status is not None:
+        query = query.filter(
+            ExecutionLog.status == status
+        )
+
+    logs = (
+        query
         .order_by(ExecutionLog.sequence.asc())
         .limit(limit + 1)
         .all()
     )
-
     # 3. Check whether more logs exist
     has_more = len(logs) > limit
 
