@@ -8,7 +8,10 @@ from .errors import FlowRuntimeError, RetrySignal
 from .builtins import BUILTINS
 from typing import Callable
 import time
-
+from .sanitization import (
+    sanitize_url,
+    sanitize_data,
+)
 class ReturnSignal(Exception):
     """Not an error — used to unwind the call stack back to a task call
     when a `return` statement executes, carrying the returned value."""
@@ -70,7 +73,9 @@ class Interpreter:
 
                    enriched_event["event_metadata"] = metadata
 
-                self.log_callback(enriched_event)
+                self.log_callback(
+                    sanitize_data(enriched_event)
+                )
 
             except Exception:
                 # Logging failures must not interrupt workflow execution.
@@ -825,8 +830,10 @@ class Interpreter:
         }:
             return {
                 "args": {
-                    "url": arguments[0] if arguments else None,
-                    "method": result.get("method") if isinstance(result, dict) else None,
+                    "url": sanitize_url(
+                    arguments[0] if arguments else None
+                    ),
+                    "method": name.removeprefix("http_").upper(),
                 },
                 "result_summary": {
                     "status": result.get("status") if isinstance(result, dict) else None,
@@ -837,13 +844,16 @@ class Interpreter:
         if name == "db_query":
             return {
                 "args": {
-                    "query": arguments[0] if arguments else None,
+                    "operation": "query",
                 },
                 "result_summary": {
                     "success": result.get("success") if isinstance(result, dict) else None,
-                    "row_count": len(result.get("rows", []))
-                    if isinstance(result, dict)
-                    else 0,
+                    "row_count": (
+                        len(result["rows"])
+                        if isinstance(result, dict)
+                        and isinstance(result.get("rows"), list)
+                        else 0
+),
                 },
             }
 
@@ -851,8 +861,13 @@ class Interpreter:
             return {
                 "args": {
                     "table": arguments[0] if arguments else None,
-                    "record": arguments[1] if len(arguments) > 1 else None,
-                },
+                    "record_fields": (
+                        list(arguments[1].keys())
+                        if len(arguments) > 1
+                        and isinstance(arguments[1], dict)
+                        else None
+                    ),
+},
                 "result_summary": {
                     "success": result.get("success") if isinstance(result, dict) else None,
                     "operation": result.get("operation") if isinstance(result, dict) else None,
@@ -863,9 +878,13 @@ class Interpreter:
             return {
                 "args": {
                     "table": arguments[0] if arguments else None,
-                    "record": arguments[1] if len(arguments) > 1 else None,
-                    "updates": arguments[2] if len(arguments) > 2 else None,
-                },
+                    "update_fields": (
+                        list(arguments[2].keys())
+                        if len(arguments) > 2
+                        and isinstance(arguments[2], dict)
+                        else None
+                    ),
+},
                 "result_summary": {
                     "success": result.get("success") if isinstance(result, dict) else None,
                     "operation": result.get("operation") if isinstance(result, dict) else None,
@@ -875,9 +894,8 @@ class Interpreter:
         if name == "db_delete":
             return {
                 "args": {
-                    "table": arguments[0] if arguments else None,
-                    "condition": arguments[1] if len(arguments) > 1 else None,
-                },
+                   "table": arguments[0] if arguments else None,
+},
                 "result_summary": {
                     "success": result.get("success") if isinstance(result, dict) else None,
                     "operation": result.get("operation") if isinstance(result, dict) else None,
@@ -886,10 +904,9 @@ class Interpreter:
 
         if name == "publish_event":
             return {
-                "args": {
-                    "channel": arguments[0] if arguments else None,
-                    "message": arguments[1] if len(arguments) > 1 else None,
-                },
+               "args": {
+                 "channel": arguments[0] if arguments else None,
+},
                 "result_summary": {
                     "success": result.get("success") if isinstance(result, dict) else None,
                     "operation": result.get("operation") if isinstance(result, dict) else None,
@@ -898,9 +915,14 @@ class Interpreter:
 
         if name == "notify":
             return {
-                "args": {
-                    "message": arguments[0] if arguments else None,
-                },
+              "args": {
+                "message_length": (
+                    len(arguments[0])
+                    if arguments
+                    and isinstance(arguments[0], str)
+                    else None
+                ),
+},
                 "result_summary": {
                     "success": result.get("success") if isinstance(result, dict) else None,
                     "operation": result.get("operation") if isinstance(result, dict) else None,
@@ -933,12 +955,12 @@ class Interpreter:
 
         return {
             "args": {
-                "values": arguments
+                "argument_count": len(arguments),
             },
             "result_summary": {
-                "type": type(result).__name__
-            }
-        }
+                "type": type(result).__name__,
+            },
+}
 
     def get_response_size(self, result):
         if not isinstance(result, dict):
@@ -961,13 +983,18 @@ class Interpreter:
             for key in (
                 "status_code",
                 "status",
-                "rows",
                 "row_count",
                 "affected_rows",
                 "response_size",
             ):
                 if key in result:
                     summary[key] = result[key]
+
+            if isinstance(result.get("rows"), list):
+                summary.setdefault(
+                    "row_count",
+                    len(result["rows"]),
+                )        
 
             return summary or {
                 "type": "dict"

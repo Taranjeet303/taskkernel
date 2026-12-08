@@ -15,6 +15,10 @@ from flowscript import lexer, parser, interpreter
 from flowscript.errors import FlowScriptError
 
 from celery.exceptions import SoftTimeLimitExceeded
+from flowscript.sanitization import (
+    sanitize_data,
+    sanitize_text,
+)
 
 import logging
 
@@ -30,6 +34,7 @@ def make_log_callback(
         nonlocal sequence
 
         sequence += 1
+        event = sanitize_data(event)
 
         log_row = ExecutionLog(
             execution_id=execution_id,
@@ -98,7 +103,9 @@ def mark_execution_failed(
                 {
                     Execution.status: status,
                     Execution.error_type: error_type,
-                    Execution.error_message: error_message,
+                    Execution.error_message: sanitize_text(
+                       error_message
+),
                     Execution.exception_type: exception_type,
                     Execution.error_line: error_line,
                     Execution.error_col: error_col,
