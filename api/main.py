@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
-
+from api.schemas import ErrorEnvelope
 from api.routes import scripts, executions
 from api.exception_handlers import (
     http_exception_handler,
@@ -10,7 +10,25 @@ from api.exception_handlers import (
 )
 
 
-app = FastAPI(title="TaskKernel", version="1.0.0")
+app = FastAPI(
+    title="TaskKernel",
+    version="1.0.0",
+    description=(
+        "A backend workflow execution engine powered by FlowScript. "
+        "Supports asynchronous script execution, execution tracking, "
+        "structured traces, and paginated execution logs."
+    ),
+    responses={
+        422: {
+            "model": ErrorEnvelope,
+            "description": "Request validation failed"
+        },
+        500: {
+            "model": ErrorEnvelope,
+            "description": "Internal server error"
+        }
+    }
+)
 
 
 app.add_exception_handler(

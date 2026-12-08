@@ -9,7 +9,7 @@ from models.models import Script, Execution, ExecutionStatus, ExecutionLog
 from datetime import datetime, timezone, timedelta
 from pydantic import AwareDatetime
 from api.services.trace_builder import build_execution_trace
-from api.schemas import ExecutionTraceResponse
+from api.schemas import ExecutionTraceResponse, ErrorEnvelope
 from worker.tasks import run_script_execution_task
 router = APIRouter()
 
@@ -87,7 +87,22 @@ def cleanup_stuck_executions(db: Session):
 
     return updated    
 
-@router.post("/scripts/{script_id}/run", response_model=ExecutionResponse)
+@router.post(
+    "/scripts/{script_id}/run",
+    response_model=ExecutionResponse,
+    description=(
+        "Submit a saved FlowScript script for asynchronous execution. "
+        "Creates an execution record with SUBMITTED status and "
+        "dispatches the task to a Celery worker. Returns immediately "
+        "with the execution ID and initial status."
+    ),
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Script not found"
+        }
+    }
+)
 def run_script(
     script_id: UUID,
     db: Session = Depends(get_db)
@@ -125,7 +140,19 @@ def run_script(
 
 @router.get(
     "/executions/{execution_id}",
-    response_model=ExecutionResponse
+    response_model=ExecutionResponse,
+    description=(
+        "Retrieve detailed information about a specific execution, "
+        "including its status, start and finish timestamps, "
+        "error classification, and error location. "
+        "Checks for stale running executions before returning."
+    ),
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Execution not found"
+        }
+    }
 )
 def get_execution(
     execution_id: UUID,
@@ -149,7 +176,14 @@ def get_execution(
 
 @router.get(
     "/executions",
-    response_model=PaginatedExecutionResponse
+    response_model=PaginatedExecutionResponse,
+    description=(
+        "Retrieve a paginated list of execution summaries. "
+        "Supports filtering by execution status, script ID, "
+        "error type, and execution start date range. "
+        "Results are ordered by start time from newest to oldest, "
+        "with executions that have not started placed last."
+    )
 )
 def list_executions(
     limit: int = Query(default=20, ge=1, le=100),
@@ -256,7 +290,20 @@ def list_executions(
 
 @router.get(
     "/executions/{execution_id}/logs",
-    response_model=PaginatedExecutionLogResponse
+    response_model=PaginatedExecutionLogResponse,
+    description=(
+        "Retrieve execution logs in ascending sequence order "
+        "using cursor-based pagination. Supports filtering by "
+        "event type and log status. Use next_after_seq as the "
+        "after_seq parameter to retrieve the next page. "
+        "The has_more field indicates whether additional logs exist."
+    ),
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Execution not found"
+        }
+    }
 )
 def get_execution_logs(
     execution_id: UUID,
@@ -330,8 +377,27 @@ def get_execution_logs(
     }
 
 @router.get(
-    "/{execution_id}/trace",
+    "/executions/{execution_id}/trace",
     response_model=ExecutionTraceResponse,
+    description=(
+        "Retrieve a structured execution trace grouped by steps "
+        "and attempts, including lifecycle events, retry events, "
+        "built-in calls, execution durations, and error details. "
+        "Supports partial traces for running executions. "
+        "The trace_complete field indicates whether the trace "
+        "passes completeness checks. Supports a maximum of "
+        "5000 log events."
+    ),
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Execution not found"
+        },
+        409: {
+            "model": ErrorEnvelope,
+            "description": "Execution trace exceeds the supported log limit"
+        }
+    }
 )
 def get_execution_trace(
     execution_id: UUID,

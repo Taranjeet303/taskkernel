@@ -6,11 +6,18 @@ from sqlalchemy.orm import Session, load_only
 from api.schemas import ScriptCreate, ScriptResponse, PaginatedScriptResponse
 from db.session import get_db
 from models.models import Script
-
+from api.schemas import ErrorEnvelope
 
 router = APIRouter()
 
-@router.post("/scripts", response_model=ScriptResponse)
+@router.post(
+    "/scripts",
+    response_model=ScriptResponse,
+    description=(
+        "Create and store a new FlowScript script with a name "
+        "and source code. Returns the saved script and its unique ID."
+    )
+)
 def create_script(
     script_create : ScriptCreate,
     db : Session = Depends(get_db)
@@ -29,7 +36,16 @@ def create_script(
 
 
 
-@router.get("/scripts", response_model=PaginatedScriptResponse)
+@router.get(
+    "/scripts",
+    response_model=PaginatedScriptResponse,
+    description=(
+        "Retrieve a paginated list of saved scripts, ordered by "
+        "creation date from newest to oldest. Supports offset "
+        "pagination and case-insensitive name filtering. "
+        "Script source code is excluded from the list response."
+    )
+)
 def list_scripts(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -83,7 +99,20 @@ def list_scripts(
 
 
 
-@router.get("/scripts/{script_id}", response_model=ScriptResponse)
+@router.get(
+    "/scripts/{script_id}",
+    response_model=ScriptResponse,
+    description=(
+        "Retrieve a specific script by its unique ID, "
+        "including its name, source code, and creation timestamp."
+    ),
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Script not found"
+        }
+    }
+)
 def get_script(
     script_id: UUID,
     db: Session = Depends(get_db)
@@ -98,7 +127,20 @@ def get_script(
 
     return script
 
-@router.delete("/scripts/{script_id}")
+@router.delete(
+    "/scripts/{script_id}",
+    description=(
+        "Permanently delete a saved script and its associated "
+        "executions. Returns a confirmation message upon "
+        "successful deletion."
+    ),
+    responses={
+        404: {
+            "model": ErrorEnvelope,
+            "description": "Script not found"
+        }
+    }
+)
 def delete_script(
     script_id: UUID,
     db: Session = Depends(get_db)

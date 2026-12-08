@@ -134,3 +134,17 @@ class ExecutionTraceResponse(ExecutionResponse):
     )
 
     trace_complete: bool
+
+class ErrorDetail(BaseModel):
+    field: str
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    code: str
+    message: str
+    details: list[ErrorDetail] | None = None
+
+
+class ErrorEnvelope(BaseModel):
+    error: ErrorResponse    
