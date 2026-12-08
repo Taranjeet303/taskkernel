@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, Text, String, JSON
+from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, Text, String, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -131,6 +131,18 @@ class Execution(Base):
     logs: Mapped[list["ExecutionLog"]] = relationship(
         back_populates="execution"
     )
+    __table_args__ = (
+    Index(
+        "ix_executions_script_id_started_at",
+        "script_id",
+        started_at.desc().nulls_last(),
+        id.desc(),
+    ),
+    Index(
+        "ix_executions_status",
+        "status",
+    ),
+)
 
 
 # -------------------------
@@ -229,3 +241,11 @@ class ExecutionLog(Base):
     execution: Mapped["Execution"] = relationship(
         back_populates="logs"
     )
+
+    __table_args__ = (
+    Index(
+        "ix_execution_logs_execution_id_sequence",
+        "execution_id",
+        "sequence",
+    ),
+)
