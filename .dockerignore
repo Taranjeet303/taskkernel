@@ -1,0 +1,32 @@
+# Virtual environments
+venv/
+.venv/
+
+# Sensitive configuration
+.env
+.env.*
+!.env.example
+
+# Git
+.git/
+.gitignore
+
+# Python cache
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+
+# Testing
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+requirements-dev.txt
+
+# Editor settings
+.vscode/
+.idea/
+
+# Documentation
+README.md
+GRAMMAR.md
