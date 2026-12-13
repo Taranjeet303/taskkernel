@@ -8,8 +8,20 @@ from api.exception_handlers import (
     validation_exception_handler,
     internal_exception_handler,
 )
+import os
+import redis
 
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from db.session import engine
 
+redis_client = redis.Redis.from_url(
+    os.environ["REDIS_URL"],
+    socket_connect_timeout=3,
+    socket_timeout=3,
+    retry_on_timeout=False
+)
 app = FastAPI(
     title="TaskKernel",
     version="1.0.0",
@@ -47,10 +59,51 @@ app.add_exception_handler(
 )
 
 
-@app.get("/health")
+@app.get(
+    "/health",
+    tags=["Health"],
+    summary="Check service readiness",
+    responses={
+        503: {
+            "description": "One or more dependencies are unavailable"
+        }
+    }
+)
 def health_check():
-    return {"status": "ok"}
+    checks = {
+        "postgres": "down",
+        "redis": "down"
+    }
 
+    # Check PostgreSQL
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        checks["postgres"] = "up"
+
+    except SQLAlchemyError:
+        pass
+
+    # Check Redis
+    try:
+        if redis_client.ping():
+            checks["redis"] = "up"
+
+    except redis.exceptions.RedisError:
+        pass
+
+    healthy = all(
+        status == "up" for status in checks.values()
+    )
+
+    return JSONResponse(
+        status_code=200 if healthy else 503,
+        content={
+            "status": "ok" if healthy else "unhealthy",
+            "checks": checks
+        }
+    )
 
 app.include_router(
     scripts.router,

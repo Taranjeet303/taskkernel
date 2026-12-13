@@ -10,7 +10,12 @@ load_dotenv()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-engine = create_engine(DATABASE_URL)
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    pool_timeout=5,
+    connect_args={"connect_timeout": 3}
+)
 
 SessionLocal = sessionmaker(
     autocommit=False,
