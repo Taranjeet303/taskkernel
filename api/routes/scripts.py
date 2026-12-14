@@ -1,12 +1,20 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, load_only
 
 from api.schemas import ScriptCreate, ScriptResponse, PaginatedScriptResponse
 from db.session import get_db
 from models.models import Script
 from api.schemas import ErrorEnvelope
+from api.rate_limiter import enforce_rate_limit
+
+from flowscript.security import (
+    is_playground_mode,
+    PLAYGROUND_MAX_SCRIPT_BYTES,
+    PLAYGROUND_SCRIPT_RATE_LIMIT,
+)
+
 
 router = APIRouter()
 
@@ -16,25 +24,54 @@ router = APIRouter()
     description=(
         "Create and store a new FlowScript script with a name "
         "and source code. Returns the saved script and its unique ID."
-    )
+    ),
+    responses={
+        413: {
+            "model": ErrorEnvelope,
+            "description": "Script source exceeds size limit",
+        },
+        429: {
+            "model": ErrorEnvelope,
+            "description": "Rate limit exceeded",
+        },
+        503: {
+            "model": ErrorEnvelope,
+            "description": "Rate limiting service unavailable",
+        },
+    },
 )
 def create_script(
-    script_create : ScriptCreate,
-    db : Session = Depends(get_db)
+    script_create: ScriptCreate,
+    request: Request,
+    db: Session = Depends(get_db),
 ):
-    # 1.Create a script 
+    enforce_rate_limit(
+        request,
+        action="create_script",
+        limit=PLAYGROUND_SCRIPT_RATE_LIMIT,
+    )
+
+    if is_playground_mode():
+        source_size = len(
+            script_create.source.encode("utf-8")
+        )
+
+        if source_size > PLAYGROUND_MAX_SCRIPT_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Script source cannot exceed 20 KB.",
+            )
+
     script = Script(
         name=script_create.name,
-        source=script_create.source
-
+        source=script_create.source,
     )
+
     db.add(script)
     db.commit()
     db.refresh(script)
 
     return script
-
-
 
 @router.get(
     "/scripts",

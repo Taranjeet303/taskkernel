@@ -18,6 +18,7 @@ import redis
 from .security import (
     enforce_http_policy,
     is_playground_mode,
+    PLAYGROUND_MAX_HTTP_RESPONSE_BYTES,
 )
 
 # -------------------------
@@ -95,12 +96,40 @@ def builtin_http_get(args, interpreter, line=0, col=0):
 
     try:
         if is_playground_mode():
-            response = httpx.get(
+            with httpx.stream(
+                "GET",
                 url,
                 timeout=5,
                 follow_redirects=False,
                 trust_env=False,
-            )
+                headers={"Accept-Encoding": "identity"},
+            ) as streamed_response:
+
+                response_body = bytearray()
+
+                for chunk in streamed_response.iter_bytes(
+                    chunk_size=8192
+                ):
+                    if (
+                        len(response_body) + len(chunk)
+                        > PLAYGROUND_MAX_HTTP_RESPONSE_BYTES
+                    ):
+                        raise FlowRuntimeError(
+                            "HTTP response exceeds the playground limit of 256 KB.",
+                            line,
+                            col,
+                        )
+
+                    response_body.extend(chunk)
+
+                response = httpx.Response(
+                    status_code=streamed_response.status_code,
+                    content=bytes(response_body),
+                    request=streamed_response.request,
+                )
+
+                response.encoding = streamed_response.encoding
+
         else:
             response = httpx.get(url, timeout=10)
 

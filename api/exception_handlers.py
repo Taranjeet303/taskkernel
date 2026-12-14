@@ -15,11 +15,12 @@ ERROR_CODES = {
     404: "NOT_FOUND",
     405: "METHOD_NOT_ALLOWED",
     409: "CONFLICT",
+    413: "PAYLOAD_TOO_LARGE",
     422: "VALIDATION_ERROR",
     429: "TOO_MANY_REQUESTS",
     500: "INTERNAL_SERVER_ERROR",
+    503: "SERVICE_UNAVAILABLE",
 }
-
 
 def build_error_response(
     status_code: int,
@@ -49,7 +50,9 @@ async def http_exception_handler(
         exc.status_code, "HTTP_ERROR"
     )
 
-    if exc.status_code >= 500:
+    if exc.status_code == 503:
+        message = "Service temporarily unavailable. Try again later."
+    elif exc.status_code >= 500:
         message = "An internal server error occurred."
     elif isinstance(exc.detail, str):
         message = exc.detail

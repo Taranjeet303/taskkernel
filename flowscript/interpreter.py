@@ -12,7 +12,13 @@ from .sanitization import (
     sanitize_url,
     sanitize_data,
 )
-from .security import enforce_builtin_policy
+from .security import (
+    enforce_builtin_policy,
+    is_playground_mode,
+    PLAYGROUND_STATEMENT_BUDGET,
+    PLAYGROUND_MAX_LOG_EVENTS,
+)
+
 
 class ReturnSignal(Exception):
     """Not an error — used to unwind the call stack back to a task call
@@ -45,11 +51,23 @@ class Interpreter:
         self.retry_disabled = False
 
          # Statement execution budget
-        self.max_statements = max_statements
+        self.max_statements = (
+            min(max_statements, PLAYGROUND_STATEMENT_BUDGET)
+            if is_playground_mode()
+            else max_statements
+        )
+
         self.executed_statements = 0
+        self.emitted_log_events = 0
 
     def emit_log(self, event: dict):
         if self.log_callback:
+            if is_playground_mode():
+                if self.emitted_log_events >= PLAYGROUND_MAX_LOG_EVENTS:
+                    return
+
+                self.emitted_log_events += 1
+
             try:
                 enriched_event = event.copy()
 
@@ -420,19 +438,20 @@ class Interpreter:
 
         return None
 #---------------- statement execution -----------------------------
-   
-    
-    def execute(self, stmt, env: Environment):
-        """Dispatch to the correct exec_* method based on statement type."""
-
+    def consume_statement_budget(self, node):
         self.executed_statements += 1
 
         if self.executed_statements > self.max_statements:
             raise FlowRuntimeError(
                 f"Execution exceeded maximum of {self.max_statements} statements.",
-                getattr(stmt, "line", 0),
-                getattr(stmt, "col", 0),
+                getattr(node, "line", 0),
+                getattr(node, "col", 0),
             )
+    
+    def execute(self, stmt, env: Environment):
+        """Dispatch to the correct exec_* method based on statement type."""
+
+        self.consume_statement_budget(stmt)
 
         method_name = f"exec_{type(stmt).__name__}"
         method = getattr(self, method_name, None)
@@ -473,9 +492,10 @@ class Interpreter:
 
     def exec_WhileStmt(self, stmt, env: Environment):
         while bool(self.evaluate(stmt.condition, env)):
+            self.consume_statement_budget(stmt)
+
             child_env = Environment(parent=env)
             self.execute_block(stmt.body, child_env)
-
 
     def exec_ForStmt(self, stmt, env: Environment):
         iterable = self.evaluate(stmt.iterable, env)
@@ -488,6 +508,8 @@ class Interpreter:
             )
 
         for element in iterable:
+            self.consume_statement_budget(stmt)
+
             child_env = Environment(parent=env)
             child_env.define(stmt.variable, element)
             self.execute_block(stmt.body, child_env)
@@ -669,6 +691,8 @@ class Interpreter:
                     ),
                     "timestamp": time.time(),
                 })
+                if self.executed_statements > self.max_statements:
+                    raise
 
                 if item.on_fail is None:
                     raise
@@ -759,6 +783,8 @@ class Interpreter:
 
     def run(self, program):
         """Execute all flows in the program in order."""
+        self.executed_statements = 0
+        self.emitted_log_events = 0
         self.step_counter = 0
         self.current_step_index = None
         self.current_step = None

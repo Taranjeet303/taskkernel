@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, load_only
 
 from api.schemas import ExecutionResponse, ExecutionLogResponse, PaginatedExecutionResponse, PaginatedExecutionLogResponse
@@ -11,6 +11,9 @@ from pydantic import AwareDatetime
 from api.services.trace_builder import build_execution_trace
 from api.schemas import ExecutionTraceResponse, ErrorEnvelope
 from worker.tasks import run_script_execution_task
+from api.rate_limiter import enforce_rate_limit
+from flowscript.security import PLAYGROUND_EXECUTION_RATE_LIMIT
+
 router = APIRouter()
 
 MAX_TRACE_LOGS = 5000
@@ -100,13 +103,29 @@ def cleanup_stuck_executions(db: Session):
         404: {
             "model": ErrorEnvelope,
             "description": "Script not found"
-        }
+        },
+        429: {
+            "model": ErrorEnvelope,
+            "description": "Rate limit exceeded"
+        },
+        503: {
+            "model": ErrorEnvelope,
+            "description": "Rate limiting service unavailable"
+        },
     }
 )
 def run_script(
     script_id: UUID,
+    request: Request,
     db: Session = Depends(get_db)
 ):
+    # 0. Enforce playground rate limit
+    enforce_rate_limit(
+        request,
+        action="run_script",
+        limit=PLAYGROUND_EXECUTION_RATE_LIMIT,
+    )
+
     # 1. Find the saved script
     script = (
         db.query(Script)
