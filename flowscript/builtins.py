@@ -15,6 +15,10 @@ from sqlalchemy.exc import SQLAlchemyError, NoSuchTableError
 
 import json
 import redis
+from .security import (
+    enforce_http_policy,
+    is_playground_mode,
+)
 
 # -------------------------
 # Workflow Database Connection
@@ -85,10 +89,20 @@ def builtin_http_get(args, interpreter, line=0, col=0):
             col,
         )
 
+    enforce_http_policy(url, line, col)
+
     start_time = time.perf_counter()
 
     try:
-        response = httpx.get(url, timeout=10)
+        if is_playground_mode():
+            response = httpx.get(
+                url,
+                timeout=5,
+                follow_redirects=False,
+                trust_env=False,
+            )
+        else:
+            response = httpx.get(url, timeout=10)
 
         duration_ms = round(
             (time.perf_counter() - start_time) * 1000,

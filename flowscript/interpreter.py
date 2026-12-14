@@ -12,6 +12,8 @@ from .sanitization import (
     sanitize_url,
     sanitize_data,
 )
+from .security import enforce_builtin_policy
+
 class ReturnSignal(Exception):
     """Not an error — used to unwind the call stack back to a task call
     when a `return` statement executes, carrying the returned value."""
@@ -320,6 +322,12 @@ class Interpreter:
             start_time = time.time()
 
             try:
+                enforce_builtin_policy(
+                    name,
+                    arguments,
+                    node.line,
+                    node.col,
+                )
                 result = builtin(arguments, self, node.line, node.col)
 
                 duration_ms = int(
