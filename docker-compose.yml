@@ -13,6 +13,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    mem_limit: 512m
+    cpus: 0.75  
 
   redis:
     image: redis:7-alpine
@@ -21,6 +23,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    mem_limit: 128m
+    cpus: 0.25  
 
   migrate:
     image: taskkernel:local
@@ -31,12 +35,14 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+    mem_limit: 256m
+    cpus: 0.5 
 
   api:
     build: .
     image: taskkernel:local
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     environment:
@@ -55,7 +61,9 @@ services:
       interval: 15s
       timeout: 12s
       retries: 3
-      start_period: 15s    
+      start_period: 15s 
+    mem_limit: 512m
+    cpus: 0.75      
 
   worker:
     image: taskkernel:local
@@ -74,5 +82,7 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    mem_limit: 768m
+    cpus: 1.0    
 volumes:
   postgres_data:

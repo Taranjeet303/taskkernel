@@ -114,3 +114,38 @@ PLAYGROUND_MAX_GLOBAL_ACTIVE_EXECUTIONS = 20
 PLAYGROUND_STATEMENT_BUDGET = 10_000
 PLAYGROUND_MAX_HTTP_RESPONSE_BYTES = 256 * 1024
 PLAYGROUND_MAX_LOG_EVENTS = 500        
+PLAYGROUND_MAX_REQUEST_BYTES = 128 * 1024
+PLAYGROUND_SUBMISSION_TIMEOUT_SECONDS = 900
+
+def validate_security_config():
+    app_env = os.getenv(
+        "APP_ENV", "development"
+    ).strip().lower()
+
+    if app_env not in {"development", "production"}:
+        raise RuntimeError(
+            "APP_ENV must be development or production."
+        )
+
+    # Validate execution mode
+    get_execution_mode()
+
+    cookie_secure = os.getenv(
+        "COOKIE_SECURE", "true"
+    ).lower()
+
+    if cookie_secure not in {"true", "false"}:
+        raise RuntimeError(
+            "COOKIE_SECURE must be true or false."
+        )
+
+    if app_env == "production":
+        if not is_playground_mode():
+            raise RuntimeError(
+                "Public production deployment requires playground mode."
+            )
+
+        if cookie_secure != "true":
+            raise RuntimeError(
+                "Production deployment requires secure cookies."
+            )

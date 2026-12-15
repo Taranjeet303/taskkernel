@@ -105,9 +105,23 @@ def builtin_http_get(args, interpreter, line=0, col=0):
                 headers={"Accept-Encoding": "identity"},
             ) as streamed_response:
 
+                # Reject compressed responses
+                content_encoding = streamed_response.headers.get(
+                    "Content-Encoding", "identity"
+                ).strip().lower()
+
+                if content_encoding != "identity":
+                    raise FlowRuntimeError(
+                        "Compressed HTTP responses are not allowed "
+                        "in playground mode.",
+                        line,
+                        col,
+                    )
+
                 response_body = bytearray()
 
-                for chunk in streamed_response.iter_bytes(
+                # Read raw bytes without decompression
+                for chunk in streamed_response.iter_raw(
                     chunk_size=8192
                 ):
                     if (
@@ -132,7 +146,7 @@ def builtin_http_get(args, interpreter, line=0, col=0):
 
         else:
             response = httpx.get(url, timeout=10)
-
+            
         duration_ms = round(
             (time.perf_counter() - start_time) * 1000,
             2,

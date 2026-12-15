@@ -15,6 +15,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from db.session import engine
+from api.body_limit import RequestBodyLimitMiddleware
+from flowscript.security import validate_security_config
 
 redis_client = redis.Redis.from_url(
     os.environ["REDIS_URL"],
@@ -22,6 +24,7 @@ redis_client = redis.Redis.from_url(
     socket_timeout=3,
     retry_on_timeout=False
 )
+validate_security_config()
 app = FastAPI(
     title="TaskKernel",
     version="1.0.0",
@@ -41,7 +44,7 @@ app = FastAPI(
         }
     }
 )
-
+app.add_middleware(RequestBodyLimitMiddleware)
 
 app.add_exception_handler(
     HTTPException,
