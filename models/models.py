@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, Text, String, Index
+from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, Text, String, Index, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -92,6 +92,12 @@ class Execution(Base):
         nullable=False,
         default=ExecutionStatus.SUBMITTED
     )
+
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+)
 
     started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

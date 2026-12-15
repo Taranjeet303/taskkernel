@@ -8,13 +8,15 @@ from db.session import get_db
 from models.models import Script
 from api.schemas import ErrorEnvelope
 from api.rate_limiter import enforce_rate_limit
+from api.visitor import get_visitor_id
 
 from flowscript.security import (
     is_playground_mode,
     PLAYGROUND_MAX_SCRIPT_BYTES,
     PLAYGROUND_SCRIPT_RATE_LIMIT,
 )
-
+from api.queue_limits import acquire_queue_lock
+from models.models import Execution
 
 router = APIRouter()
 
@@ -26,6 +28,7 @@ router = APIRouter()
         "and source code. Returns the saved script and its unique ID."
     ),
     responses={
+       
         413: {
             "model": ErrorEnvelope,
             "description": "Script source exceeds size limit",
@@ -44,6 +47,7 @@ def create_script(
     script_create: ScriptCreate,
     request: Request,
     db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
     enforce_rate_limit(
         request,
@@ -65,8 +69,8 @@ def create_script(
     script = Script(
         name=script_create.name,
         source=script_create.source,
+        owner_id=visitor_id,
     )
-
     db.add(script)
     db.commit()
     db.refresh(script)
@@ -87,16 +91,22 @@ def list_scripts(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     name: str | None = Query(
-    default=None,
-    min_length=1,
-    max_length=255,
-    description="Case-insensitive search by script name"
-),
-    db : Session = Depends(get_db)
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Case-insensitive search by script name"
+    ),
+    db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
     
     # 1. Build the base query
     query = db.query(Script)
+
+    if is_playground_mode():
+        query = query.filter(
+            Script.owner_id == visitor_id
+        )
 
     # Apply optional filtering
     if name is not None:
@@ -152,9 +162,19 @@ def list_scripts(
 )
 def get_script(
     script_id: UUID,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
-    script = db.query(Script).filter(Script.id == script_id).first()
+    query = db.query(Script).filter(
+        Script.id == script_id
+    )
+
+    if is_playground_mode():
+        query = query.filter(
+            Script.owner_id == visitor_id
+        )
+
+    script = query.first()
 
     if script is None:
         raise HTTPException(
@@ -175,27 +195,52 @@ def get_script(
         404: {
             "model": ErrorEnvelope,
             "description": "Script not found"
-        }
+        },
+        409: {
+            "model": ErrorEnvelope,
+            "description": "Script has execution history",
+        },
     }
 )
 def delete_script(
     script_id: UUID,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
-    script = db.query(Script).filter(Script.id == script_id).first()
+    if is_playground_mode():
+      acquire_queue_lock(db)
+    query = db.query(Script).filter(
+        Script.id == script_id
+    )
+
+    if is_playground_mode():
+        query = query.filter(
+            Script.owner_id == visitor_id
+        )
+
+    script = query.first()
 
     if script is None:
         raise HTTPException(
             status_code=404,
             detail="Script not found"
         )
+    if is_playground_mode():
+        has_executions = (
+            db.query(Execution.id)
+            .filter(Execution.script_id == script.id)
+            .first()
+        )
 
-    # Executions belong to the script, so deleting the script
-    # also deletes its associated executions.
+        if has_executions is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot delete a script with execution history.",
+            )
+
     db.delete(script)
     db.commit()
 
     return {
         "message": "Script deleted successfully"
     }
-

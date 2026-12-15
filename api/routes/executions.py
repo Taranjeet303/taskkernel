@@ -12,13 +12,57 @@ from api.services.trace_builder import build_execution_trace
 from api.schemas import ExecutionTraceResponse, ErrorEnvelope
 from worker.tasks import run_script_execution_task
 from api.rate_limiter import enforce_rate_limit
-from flowscript.security import PLAYGROUND_EXECUTION_RATE_LIMIT
+from flowscript.security import (
+    is_playground_mode,
+    PLAYGROUND_EXECUTION_RATE_LIMIT,
+)
+from api.visitor import get_visitor_id
+from api.queue_limits import (
+    enforce_queue_capacity,
+    acquire_queue_lock,
+)
+import logging
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 MAX_TRACE_LOGS = 5000
 # Maximum time an execution can remain RUNNING before being considered stuck.
 EXECUTION_TIMEOUT_SECONDS = 360
+def owned_execution_query(
+    db: Session,
+    visitor_id: str | None,
+):
+    query = db.query(Execution)
+
+    if is_playground_mode():
+        query = query.filter(
+            Execution.script.has(
+                Script.owner_id == visitor_id
+            )
+        )
+
+    return query
+
+
+def get_owned_execution(
+    db: Session,
+    execution_id: UUID,
+    visitor_id: str | None,
+):
+    execution = (
+        owned_execution_query(db, visitor_id)
+        .filter(Execution.id == execution_id)
+        .first()
+    )
+
+    if execution is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Execution not found",
+        )
+
+    return execution
 
 def cleanup_stuck_execution(db: Session, execution: Execution):
     if execution.status != ExecutionStatus.RUNNING:
@@ -56,7 +100,10 @@ def cleanup_stuck_execution(db: Session, execution: Execution):
     db.commit()
     db.refresh(execution)
 
-def cleanup_stuck_executions(db: Session):
+def cleanup_stuck_executions(
+    db: Session,
+    visitor_id: str | None,
+):
     now = datetime.now(timezone.utc)
 
     cutoff = now - timedelta(
@@ -64,7 +111,7 @@ def cleanup_stuck_executions(db: Session):
     )
 
     updated = (
-        db.query(Execution)
+        owned_execution_query(db, visitor_id)
         .filter(
             Execution.status == ExecutionStatus.RUNNING,
             Execution.started_at <= cutoff,
@@ -88,7 +135,7 @@ def cleanup_stuck_executions(db: Session):
 
     db.commit()
 
-    return updated    
+    return updated
 
 @router.post(
     "/scripts/{script_id}/run",
@@ -117,7 +164,8 @@ def cleanup_stuck_executions(db: Session):
 def run_script(
     script_id: UUID,
     request: Request,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
     # 0. Enforce playground rate limit
     enforce_rate_limit(
@@ -125,19 +173,28 @@ def run_script(
         action="run_script",
         limit=PLAYGROUND_EXECUTION_RATE_LIMIT,
     )
+    if is_playground_mode():
+       acquire_queue_lock(db)
 
     # 1. Find the saved script
-    script = (
-        db.query(Script)
-        .filter(Script.id == script_id)
-        .first()
+    query = db.query(Script).filter(
+        Script.id == script_id
     )
+
+    if is_playground_mode():
+        query = query.filter(
+            Script.owner_id == visitor_id
+        )
+
+    script = query.first()
 
     if script is None:
         raise HTTPException(
             status_code=404,
             detail="Script not found"
         )
+    # Enforce playground queue capacity
+    enforce_queue_capacity(db, visitor_id)
 
     # 2. Create execution record
     execution = Execution(
@@ -150,9 +207,39 @@ def run_script(
     db.refresh(execution)
 
     # 3. Send execution to Celery
-    run_script_execution_task.delay(
-        str(execution.id)
-    )
+    try:
+        run_script_execution_task.delay(
+            str(execution.id)
+        )
+
+    except Exception:
+        logger.exception(
+            "Failed to dispatch execution %s",
+            execution.id,
+        )
+
+        db.query(Execution).filter(
+            Execution.id == execution.id,
+            Execution.status == ExecutionStatus.SUBMITTED,
+        ).update(
+            {
+                Execution.status: ExecutionStatus.FAILED,
+                Execution.error_type: "SYSTEM_ERROR",
+                Execution.exception_type: "DispatchError",
+                Execution.error_message: (
+                    "Failed to submit execution to worker."
+                ),
+                Execution.finished_at: datetime.now(timezone.utc),
+            },
+            synchronize_session=False,
+        )
+
+        db.commit()
+
+        raise HTTPException(
+            status_code=503,
+            detail="Execution service temporarily unavailable.",
+        )
 
     # 4. Return immediately
     return execution
@@ -175,19 +262,15 @@ def run_script(
 )
 def get_execution(
     execution_id: UUID,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
-    execution = (
-        db.query(Execution)
-        .filter(Execution.id == execution_id)
-        .first()
+    execution = get_owned_execution(
+        db,
+        execution_id,
+        visitor_id,
     )
 
-    if execution is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Execution not found"
-        )
     cleanup_stuck_execution(db, execution)
 
     return execution
@@ -231,6 +314,7 @@ def list_executions(
     examples=["2026-11-25T23:59:59Z"]
 ),
     db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
 
     # Validate date range
@@ -242,10 +326,10 @@ def list_executions(
             )
 
     # 1. Clean up stale executions
-    cleanup_stuck_executions(db)
+    cleanup_stuck_executions(db, visitor_id)
 
-    # 2. Build base query
-    query = db.query(Execution)
+    # 2. Build ownership-filtered query
+    query = owned_execution_query(db, visitor_id)
 
     # 3. Apply optional filters
     if status is not None:
@@ -339,19 +423,14 @@ def get_execution_logs(
         max_length=50,
     ),
     db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
-    # 1. Verify execution exists
-    execution = (
-        db.query(Execution)
-        .filter(Execution.id == execution_id)
-        .first()
+    # 1. Verify execution ownership
+    get_owned_execution(
+        db,
+        execution_id,
+        visitor_id,
     )
-
-    if execution is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Execution not found"
-        )
 
     # 2. Fetch logs after the cursor
     query = db.query(ExecutionLog).filter(
@@ -421,17 +500,14 @@ def get_execution_logs(
 def get_execution_trace(
     execution_id: UUID,
     db: Session = Depends(get_db),
+    visitor_id: str | None = Depends(get_visitor_id),
 ):
 
-    execution = db.query(Execution).filter(
-        Execution.id == execution_id
-    ).first()
-
-    if execution is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Execution not found",
-        )
+    execution = get_owned_execution(
+        db,
+        execution_id,
+        visitor_id,
+    )
 
     cleanup_stuck_execution(db, execution)
 
