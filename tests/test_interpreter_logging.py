@@ -170,7 +170,7 @@ def test_recovery_without_retry():
     )
 
     assert interpreter.in_on_fail is False
-    assert interpreter.retry_disabled is False        
+    
 def test_retry_exhaustion(monkeypatch):
     delays = []
 
@@ -187,18 +187,25 @@ def test_retry_exhaustion(monkeypatch):
             log("Handling failure")
             retry(2)
         }
+
+        step "Complete" {
+            print("Should not execute")
+        }
     }
     '''
 
     interpreter, program, events = prepare_execution(source)
-    interpreter.run(program)
+
+    with pytest.raises(FlowRuntimeError, match="Undefined variable"):
+        interpreter.run(program)
 
     steps = get_events(events, "step")
     attempts = get_events(events, "attempt")
     retries = get_events(events, "retry")
+    user_logs = get_events(events, "user_log")
 
     assert [e["status"] for e in steps] == [
-        "started", "recovered"
+        "started", "failed"
     ]
 
     assert [e["attempt"] for e in attempts] == [
@@ -227,21 +234,21 @@ def test_retry_exhaustion(monkeypatch):
 
     assert delays == [1, 2]
 
-    final_recovery_events = [
-        e for e in events
-        if (e.get("event_metadata") or {}).get("phase")
-        == "final_on_fail"
-    ]
-
-    assert len(final_recovery_events) > 0
+    assert len(user_logs) == 3
 
     assert all(
-        e["attempt"] == 3
-        for e in final_recovery_events
+        e["message"] == "Handling failure"
+        for e in user_logs
+    )
+
+    assert not any(
+        (e.get("event_metadata") or {}).get("phase")
+        == "final_on_fail"
+        for e in events
     )
 
     assert interpreter.in_on_fail is False
-    assert interpreter.retry_disabled is False
+    
 def test_unexpected_system_error(monkeypatch):
     source = '''
     flow test_flow {
@@ -295,7 +302,8 @@ def test_unexpected_system_error(monkeypatch):
     )
 
     assert interpreter.current_step_index is None
-    assert interpreter.current_attempt is None            
+    assert interpreter.current_attempt is None     
+
 def test_context_enrichment():
     events = []
 
@@ -346,15 +354,7 @@ def test_context_enrichment():
         "custom_value": 10
     }
 
-    interpreter.retry_disabled = True
-
-    interpreter.emit_log({
-        "type": "builtin_call"
-    })
-
-    assert events[-1]["event_metadata"]["phase"] == (
-        "final_on_fail"
-    )
+    
 def test_failure_inside_recovery_handler():
     source = '''
     flow test_flow {
@@ -383,7 +383,7 @@ def test_failure_inside_recovery_handler():
     ]
 
     assert interpreter.in_on_fail is False
-    assert interpreter.retry_disabled is False
+    
 
     assert interpreter.current_step_index is None
     assert interpreter.current_attempt is None        

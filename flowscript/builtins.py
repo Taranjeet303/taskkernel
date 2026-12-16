@@ -1083,9 +1083,7 @@ def builtin_retry(args, interpreter, line=0, col=0):
             col
         )
 
-    # Do not request another retry after the limit is exhausted.
-    if interpreter.retry_disabled:
-        return None
+    
 
     # Signal the interpreter to retry the step.
     raise RetrySignal(attempts)

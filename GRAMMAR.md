@@ -1551,7 +1551,19 @@ retry(attempts)
 retry(3)
 ```
 
-The behavior of `retry()` depends on the surrounding execution context and failure handling rules.
+The `retry(attempts)` built-in is permitted only inside an
+`on_fail` handler.
+
+- The argument specifies the number of additional attempts.
+- `retry(2)` allows a maximum of three total attempts,
+  including the initial execution.
+- Retries use exponential backoff.
+- If a retry succeeds, the workflow continues normally.
+- If the retry budget is exhausted, the original runtime
+  error propagates and the workflow fails.
+- An `on_fail` handler that completes successfully without
+  requesting a retry allows the step to be marked as recovered.
+- The public playground permits a maximum of two additional retries.
 
 ---
 

@@ -11,15 +11,89 @@ export function EventList({ events = [], compact = false }) {
   </div>)}</div>
 }
 function StepPanel({step}) {
-  const [expanded,setExpanded] = useState(true)
-  return <article className="trace-step"><button type="button" className="trace-step-head" onClick={()=>setExpanded(x=>!x)}>
-    <span className="trace-index">{String(step.step_index).padStart(2,'0')}</span>
-    <span className="trace-step-title">{step.step}</span>
-    <Status status={step.status} small/>
-    {step.duration_ms!=null && <span className="trace-duration">{step.duration_ms} ms</span>}
-    {expanded?<ChevronDown size={16}/>:<ChevronRight size={16}/>}</button>
-    {expanded && <div className="trace-step-body">{step.attempts?.map(a=><div className="trace-attempt" key={a.attempt}><div className="attempt-header"><RefreshCcw size={13}/> Attempt {a.attempt} <Status status={a.status} small/></div><EventList events={a.events} compact/></div>)}<EventList events={step.events} compact/></div>}
-  </article>
+  const [expanded, setExpanded] = useState(true)
+
+  // Combine step events and attempt groups.
+  const timeline = [
+    ...(step.events || []).map(event => ({
+      type: 'event',
+      sequence: event.sequence,
+      event
+    })),
+
+    ...(step.attempts || []).map(attempt => ({
+      type: 'attempt',
+      sequence: Math.min(
+        ...(attempt.events || []).map(e => e.sequence)
+      ),
+      attempt
+    }))
+  ].sort((a, b) => a.sequence - b.sequence)
+
+  return (
+    <article className="trace-step">
+      <button
+        type="button"
+        className="trace-step-head"
+        onClick={() => setExpanded(x => !x)}
+      >
+        <span className="trace-index">
+          {String(step.step_index).padStart(2, '0')}
+        </span>
+
+        <span className="trace-step-title">
+          {step.step}
+        </span>
+
+        <Status status={step.status} small/>
+
+        {step.duration_ms != null && (
+          <span className="trace-duration">
+            {step.duration_ms} ms
+          </span>
+        )}
+
+        {expanded
+          ? <ChevronDown size={16}/>
+          : <ChevronRight size={16}/>
+        }
+      </button>
+
+      {expanded && (
+        <div className="trace-step-body">
+          {timeline.map(item =>
+            item.type === 'event' ? (
+              <EventList
+                key={`event-${item.sequence}`}
+                events={[item.event]}
+                compact
+              />
+            ) : (
+              <div
+                className="trace-attempt"
+                key={`attempt-${item.attempt.attempt}`}
+              >
+                <div className="attempt-header">
+                  <RefreshCcw size={13}/>
+                  Attempt {item.attempt.attempt}
+                  <Status
+                    status={item.attempt.status}
+                    small
+                  />
+                </div>
+
+                <EventList
+                  events={[...(item.attempt.events || [])]
+                    .sort((a, b) => a.sequence - b.sequence)}
+                  compact
+                />
+              </div>
+            )
+          )}
+        </div>
+      )}
+    </article>
+  )
 }
 export function TraceView({trace, loading=false, error=''}) {
   if (loading && !trace) return <div className="empty-state small-state"><Clock3 size={23}/><p>Gathering execution trace…</p></div>

@@ -30,3 +30,6 @@ requirements-dev.txt
 # Documentation
 README.md
 GRAMMAR.md
+
+# Frontend is built separately
+frontend/

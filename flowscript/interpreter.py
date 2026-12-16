@@ -48,7 +48,7 @@ class Interpreter:
         self.current_step_index: int | None = None
         self.current_attempt: int | None = None
         self.in_on_fail = False
-        self.retry_disabled = False
+        
 
          # Statement execution budget
         self.max_statements = (
@@ -88,7 +88,7 @@ class Interpreter:
 
                    metadata.setdefault(
                         "phase",
-                        "final_on_fail" if self.retry_disabled else "on_fail"
+                        "on_fail"
                     )
 
                    enriched_event["event_metadata"] = metadata
@@ -714,10 +714,8 @@ class Interpreter:
                         retries_allowed = signal.attempts
 
                     if retries_used >= retries_allowed:
-                        # Retry limit reached. Run on_fail one final time.
-                        self.in_on_fail = previous_state
-                        self.run_final_on_fail(item, flow_env)
-                        return "recovered"
+                        # Retry budget exhausted. Propagate the original failure.
+                        raise error from None
 
                 finally:
                     self.in_on_fail = previous_state
@@ -764,23 +762,7 @@ class Interpreter:
                 raise    
 
 
-    def run_final_on_fail(self, item, flow_env):
-        fail_env = Environment(parent=flow_env)
-
-        previous_state = self.in_on_fail
-        previous_disabled = self.retry_disabled
-
-        self.in_on_fail = True
-        self.retry_disabled = True
-
-        try:
-            self.execute_block(item.on_fail.body, fail_env)
-
-
-        finally:
-            self.in_on_fail = previous_state
-            self.retry_disabled = previous_disabled            
-
+    
     def run(self, program):
         """Execute all flows in the program in order."""
         self.executed_statements = 0
