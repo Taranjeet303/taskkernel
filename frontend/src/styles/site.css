@@ -243,3 +243,148 @@
     display: none;
   }
 }
+
+/* Final Rose & Brass watercolor background */
+
+.hero-section {
+  background-color: #FAF7F2;
+  background-image:
+  linear-gradient(
+    rgba(250, 247, 242, 0.50),
+    rgba(250, 247, 242, 0.50)
+  ),
+  url('/champagne-rose-hero.png');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.hero-botanical,
+.hero-botanical-left,
+.hero-botanical-top,
+.hero-botanical-bottom,
+.hero-pink-wash {
+  display: none;
+}
+
+.hero-section::before {
+  display: none;
+}
+
+/* ========================================
+   Rose & Brass — Inner Page Refinements
+   ======================================== */
+
+.inner-main {
+  --ivory: #F0E7E3;
+  --paper: #FAF5F0;
+  --line: #D5C3BF;
+  --line-dark: #C8B2AD;
+  --warm: #E8DAD7;
+
+  background: var(--ivory);
+}
+
+/* Internal page headings */
+.inner-main .page-hero {
+  background: #EADBD8;
+  border-bottom-color: #D5C3BF;
+}
+
+/* Playground */
+.inner-main .workspace-sidebar {
+  background: #E8DAD7;
+  border-right-color: #D5C3BF;
+}
+
+.inner-main .workspace-editor-head {
+  background: #F5EBE7;
+}
+
+.inner-main .workspace-runbar {
+  background: #EFE3DF;
+}
+
+.inner-main .output-topline {
+  background: #F5EBE7;
+}
+
+.inner-main .output-panel {
+  background: #FAF5F0;
+}
+
+.inner-main .example-item.current {
+  background: #DFC5CC;
+}
+
+.inner-main .playground-app {
+  border-color: #CDBAB5;
+  box-shadow: 0 5px 30px #6537470D;
+}
+
+/* Executions */
+.inner-main .execution-list-panel,
+.inner-main .execution-detail-panel {
+  border-color: #D5C3BF;
+}
+
+.inner-main .history-filters {
+  background: #EFE3DF;
+}
+
+.inner-main .history-row.selected {
+  background: #E8D2D8;
+}
+
+.inner-main .trace-step-head {
+  background: #EFE3DF;
+}
+
+/* Documentation */
+.inner-main .docs-code {
+  background: #FAF5F0;
+  border-color: #D5C3BF;
+  border-left-color: var(--dusty);
+}
+
+.inner-main .docs-sidebar > a.selected {
+  background: #E5D0D5;
+}
+
+.inner-main .docs-sidebox,
+.inner-main .docs-next {
+  background: #E8D5D8;
+}
+
+/* Behind TaskKernel */
+.inner-main .story-band {
+  background: #E8DAD7;
+  border-color: #D5C3BF;
+}
+/* Golden workflow illustration */
+
+.hero-workflow-art {
+  position: absolute;
+  top: 25px;
+  right: 3%;
+  width: 75%;
+  max-width: 440px;
+  height: auto;
+  opacity: 0.88;
+  pointer-events: none;
+  z-index: 1;
+  filter: drop-shadow(0 4px 8px rgba(180, 154, 101, 0.12));
+}
+
+@media (max-width: 1100px) {
+  .hero-workflow-art {
+    width: 70%;
+    top: 15px;
+  }
+}
+
+@media (max-width: 820px) {
+  .hero-workflow-art {
+    display: none;
+  }
+}

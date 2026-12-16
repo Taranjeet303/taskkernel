@@ -1,12 +1,34 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 
-export function BrandMark({ size = 40, className='' }) {
-  return <svg className={className} width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-    <path d="M15 43C8 27 14 13 32 15c5 15-3 27-17 28Z" fill="#BD8797"/>
-    <path d="M19 47C26 28 42 26 49 28c-1 16-12 24-30 19Z" fill="#653747"/>
-    <path d="M11 55C23 35 41 24 54 10" stroke="#B49A65" strokeWidth="2.1" strokeLinecap="round"/>
-  </svg>
+export function BrandMark({ size = 40, className = '' }) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 120 110"
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* Interlocked TK workflow connections */}
+      <path
+        d="M18 20 H98 M55 20 V90 M55 55 L98 20 M55 55 L98 90"
+        stroke="#B49A65"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Workflow nodes */}
+      <circle cx="18" cy="20" r="6" fill="#BD8797"/>
+      <circle cx="55" cy="20" r="6" fill="#BD8797"/>
+      <circle cx="55" cy="55" r="8" fill="#653747"/>
+      <circle cx="55" cy="90" r="6" fill="#BD8797"/>
+      <circle cx="98" cy="20" r="7" fill="#653747"/>
+      <circle cx="98" cy="90" r="7" fill="#653747"/>
+    </svg>
+  )
 }
 export function Brand({ compact = false }) {
   return <Link to="/" className="brand" aria-label="TaskKernel home"><BrandMark size={compact?31:55}/><span className="brand-name">TaskKernel<span className="brand-star">.</span></span></Link>

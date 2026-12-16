@@ -8,7 +8,81 @@ const features = [
   {num:'02', icon:Clock3,title:'Execution that keeps going',desc:'FastAPI submits executions to a Celery worker, with durable status and error classification.'},
   {num:'03', icon:GitBranch,title:'Every step tells a story',desc:'Structured logs and step-by-step traces make runs inspectable, including attempts and timing.'},
 ]
+function WorkflowArt() {
+  return (
+    <svg
+      className="hero-workflow-art"
+      viewBox="0 0 420 170"
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* Golden workflow connections */}
+      <g stroke="#B49A65" strokeWidth="1.5">
+        <path d="M87 85 H183" />
+        <path d="M237 85 H260 C300 85 280 40 335 40" />
+        <path d="M260 85 C300 85 280 130 335 130" />
 
+        
+      </g>
+
+      {/* Workflow cards */}
+      {[[60, 85], [210, 85], [362, 40], [362, 130]].map(
+        ([x, y], i) => (
+          <rect
+            key={i}
+            x={x - 27}
+            y={y - 27}
+            width="54"
+            height="54"
+            rx="12"
+            fill="#FAF7F2"
+            stroke="#B49A65"
+          />
+        )
+      )}
+
+      {/* Start execution */}
+      <path
+        d="M53 73 L72 85 L53 97 Z"
+        fill="#653747"
+      />
+
+      {/* Processing engine */}
+      <g stroke="#653747" strokeWidth="2">
+        <circle cx="210" cy="85" r="11" />
+        <circle cx="210" cy="85" r="4" />
+
+        {Array.from({ length: 8 }, (_, i) => (
+          <path
+            key={i}
+            d="M210 69 V74"
+            transform={`rotate(${i * 45} 210 85)`}
+          />
+        ))}
+
+        {/* Database */}
+        <ellipse cx="362" cy="32" rx="12" ry="5" />
+        <path d="M350 32 V48 C350 55 374 55 374 48 V32" />
+        <path d="M350 40 C350 47 374 47 374 40" />
+
+        {/* Code */}
+        <path d="M353 122 L345 130 L353 138" />
+        <path d="M371 122 L379 130 L371 138" />
+        <path d="M365 119 L359 141" />
+      </g>
+
+      {/* Connection nodes */}
+      <circle cx="135" cy="85" r="3" fill="#BD8797" />
+      <circle cx="260" cy="85" r="3" fill="#B49A65" />
+
+      {/* Champagne-gold sparkles */}
+      
+      <circle cx="110" cy="28" r="2" fill="#B49A65" />
+      <circle cx="310" cy="110" r="2" fill="#B49A65" />
+      <circle cx="175" cy="135" r="2" fill="#BD8797" />
+    </svg>
+  )
+}
 function SampleEditor(){return <div className="hero-editor">
   <div className="hero-editor-top"><span className="editor-dots"><i/><i/><i/></span><span>hello.flow</span><span className="hero-editor-tag">FLOWSCRIPT</span></div>
   <div className="sample-code" aria-label="Illustrative FlowScript example">
@@ -25,9 +99,7 @@ function SampleEditor(){return <div className="hero-editor">
 export default function Home(){return <>
   <section className="hero-section">
 
-  <Botanical className="hero-botanical-left" />
-  <Botanical className="hero-botanical-top" />
-  <Botanical className="hero-botanical-bottom" />
+  
 
   <div className="page-container hero-grid">
     <div className="hero-copy"><div className="mini-rule"><span className="mini-rule-line"/> A DIFFERENT KIND OF DEVELOPER TOOL</div>
@@ -36,7 +108,7 @@ export default function Home(){return <>
       <div className="hero-actions"><Link to="/playground" className="button primary">Explore the playground <ArrowUpRight size={17}/></Link><Link to="/docs" className="text-link">Get to know FlowScript <ArrowRight size={17}/></Link></div>
       <div className="hero-aside"><span className="cross-mark">✳</span><span>Built with intention.<br/>Engineered for understanding.</span></div>
     </div>
-    <div className="hero-art"><div className="hero-pink-wash"/><Botanical className="hero-botanical"/><span className="vertical-note">A SMALL LANGUAGE FOR BIG IDEAS — EST. 2026</span><SampleEditor/><div className="hand-note">the magic is in<br/>the details <svg viewBox="0 0 80 30" width="80" height="30"><path d="M4 3C28 5 24 30 68 22m0 0-10-6m10 6-9 7" fill="none" stroke="currentColor" strokeWidth="1.3"/></svg></div></div>
+    <div className="hero-art"><div className="hero-pink-wash"/><WorkflowArt/><span className="vertical-note">A SMALL LANGUAGE FOR BIG IDEAS — EST. 2026</span><SampleEditor/><div className="hand-note">the magic is in<br/>the details <svg viewBox="0 0 80 30" width="80" height="30"><path d="M4 3C28 5 24 30 68 22m0 0-10-6m10 6-9 7" fill="none" stroke="currentColor" strokeWidth="1.3"/></svg></div></div>
   </div><div className="hero-bottom-border"/></section>
   <section className="intro-section page-container"><div className="section-side-note"><span>01 / THE IDEA</span><span className="side-line"/></div><div className="intro-content"><p className="eyebrow rose">MEET TASKKERNEL</p><h2>More than a script.<br/><em>A system behind it.</em></h2><p>TaskKernel is a backend workflow execution engine powered by a custom language, FlowScript. Write a workflow, submit it for asynchronous execution, and follow what happens through structured logs and traces.</p><Link to="/about" className="text-link wine">The story behind the system <ArrowRight size={16}/></Link></div><div className="intro-quote"><span>“</span><p>What really happens between writing code and watching it run?</p><div className="quote-rule"/></div></section>
   <section className="features-section"><div className="page-container"><div className="section-header"><div><p className="eyebrow rose">THE THOUGHTFUL DETAILS</p><h2>Built to make things <em>make sense.</em></h2></div><p>From the first token to the final trace, every layer has a purpose.</p></div><div className="feature-grid">{features.map(f=><article className="feature-card" key={f.num}><div className="feature-top"><span>{f.num} / THE ENGINE</span><f.icon size={22} strokeWidth={1.3}/></div><h3>{f.title}</h3><p>{f.desc}</p><div className="feature-bottom"><span className="line-decoration"/><ArrowUpRight size={18}/></div></article>)}</div></div></section>
