@@ -27,20 +27,20 @@
 15. Formal Grammar (EBNF)
 16. Error Handling
 17. Unsupported Features
-18. Complete Example
+18. Complete Examples
 19. Conclusion
 
 ---
 
 ## 1. Introduction
 
-FlowScript is a domain-specific scripting language (DSL) designed for defining backend automation workflows. It serves as the scripting language for TaskKernel, a backend workflow execution platform that interprets and executes workflow scripts against backend services such as HTTP APIs, databases, caches, and notification systems.
+FlowScript is a domain-specific scripting language (DSL) designed for defining backend automation workflows. It serves as the scripting language for TaskKernel, a backend workflow execution platform that interprets and executes workflow scripts against backend services such as HTTP APIs, databases, Redis messaging, and notification systems.
 
 Unlike general-purpose programming languages, FlowScript focuses on workflow orchestration rather than application development. The language provides a concise syntax for describing backend operations, control flow, and reusable tasks without requiring large amounts of boilerplate code.
 
 FlowScript is intentionally designed to remain small, readable, and predictable. Version 1.0 includes only the language constructs required for backend workflow execution and intentionally excludes features unrelated to its primary purpose.
 
-This document defines the syntax, language rules, execution model, and built-in functionality available in FlowScript Version 1.0.
+This document defines the syntax, language rules, execution model, and built-in functionality available in FlowScript Version 1.0. It describes the current self-hosted runtime; deployment-specific restrictions are separate from the language itself. Examples that depend on external services assume the relevant services and configuration are available. Unless shown as a complete `flow`, examples are fragments to be placed inside a suitable workflow.
 
 ### Design Goals
 
@@ -56,7 +56,7 @@ This document defines the syntax, language rules, execution model, and built-in 
 - API orchestration
 - Database operations
 - Background task execution
-- Event-driven workflows
+- Publishing workflow events for external subscribers
 
 ---
 
@@ -84,7 +84,7 @@ FlowScript includes built-in operations for interacting with backend infrastruct
 
 The lexical structure of FlowScript defines how source code is broken into individual tokens before parsing begins. During lexical analysis, the FlowScript lexer scans the source file from left to right and converts the input into a sequence of tokens such as keywords, identifiers, literals, operators, and punctuation symbols.
 
-The lexer ignores whitespace and comments where they do not affect program structure. Each token produced by the lexer is later consumed by the parser to construct the program's Abstract Syntax Tree (AST).
+The lexer ignores spaces, tabs, carriage returns and comment text, but emits newline tokens because newlines participate in statement syntax. Each token produced by the lexer is later consumed by the parser to construct the program's Abstract Syntax Tree (AST).
 
 ---
 
@@ -123,7 +123,7 @@ Identifiers are user-defined names used to reference variables, tasks, and workf
 
 #### Rules
 
-- Must begin with an alphabetic character (`A-Z` or `a-z`) or an underscore (`_`).
+- Must begin with an alphabetic character or an underscore (`_`). The lexer uses Python's Unicode-aware `isalpha()` and `isalnum()` checks; ASCII letters and digits are recommended for portability.
 - May contain letters, digits (`0-9`), and underscores.
 - Are case-sensitive.
 - Cannot be a reserved keyword.
@@ -185,6 +185,7 @@ FlowScript uses the following punctuation symbols to separate and organize langu
 | `,` | Separates parameters and list elements |
 | `:` | Type annotations and record key-value pairs |
 | `=` | Variable assignment |
+| `.` | Record member access |
 
 ---
 
@@ -210,9 +211,9 @@ FlowScript Version 1.0 does not support multi-line comments.
 
 Whitespace includes spaces, tabs, and newline characters.
 
-Whitespace is generally ignored by the lexer except where it separates adjacent tokens or improves readability.
+Spaces, tabs and carriage returns are ignored outside strings; newlines are significant. Simple statements (`let`, assignment, `return`, expression statements) require a terminating newline, including before a closing brace. A final newline after the last flow's closing brace is optional. Blank lines are allowed inside blocks and between flows; currently, a leading newline (including one after a standalone comment) before the first `flow` is not accepted.
 
-FlowScript statements are separated by newline characters. Additional whitespace may be used to improve formatting but does not change program behavior.
+Lists and records allow newlines after their opening delimiter, after commas and before the closing delimiter. Function argument lists and task parameter lists do not support arbitrary newlines between arguments or parameters. Semicolons are not statement separators.
 
 ---
 
@@ -226,7 +227,7 @@ Version 1.0 supports five built-in data types.
 
 ### 4.1 Number
 
-The `Number` type represents numeric values. Both integer and decimal values are represented using the same type.
+The `Number` type represents numeric values. Both integer and decimal literals belong to the conceptual `Number` category; internally integers and decimals are represented as Python `int` and `float` respectively. Some operations, such as `retry()`, require an integer. Boolean values are excluded from numeric arithmetic; division produces a floating-point result.
 
 #### Examples
 
@@ -250,7 +251,7 @@ let retries: Number = 3
 
 ### 4.2 String
 
-The `String` type represents textual data enclosed within double quotation marks.
+The `String` type represents textual data enclosed within double quotation marks. The lexer reads characters literally until the next double quote; escape sequences (including escaped double quotes) are not interpreted.
 
 #### Examples
 
@@ -259,7 +260,7 @@ let username: String = "Alice"
 
 let message: String = "Workflow completed"
 
-let endpoint: String = "/users"
+let endpoint: String = "https://jsonplaceholder.typicode.com/users"
 ```
 
 #### Supported Operations
@@ -307,7 +308,7 @@ let users: List = ["Alice", "Bob", "Charlie"]
 let empty: List = []
 ```
 
-Lists are primarily intended for iteration using `for` loops.
+Lists are primarily intended for iteration using `for` loops. Indexing, slicing and list mutation syntax are not supported.
 
 ---
 
@@ -331,7 +332,7 @@ let user: Record = {
 }
 ```
 
-Records may contain values of any supported FlowScript data type.
+Record literal keys must be double-quoted strings. Values may contain any supported FlowScript data type. Repeated keys overwrite earlier entries in the literal. Records support read-only member access using dot notation (see Section 7.10); direct member assignment is not supported.
 
 ---
 
@@ -339,7 +340,7 @@ Records may contain values of any supported FlowScript data type.
 
 Variable declarations may optionally include a type annotation.
 
-Type annotations improve code readability and allow the runtime to provide clearer validation and error messages.
+Type annotations improve code readability. They are parsed and stored in the AST, but are not enforced by the interpreter. The parser accepts an identifier as a type name; it does not validate that name against a type registry.
 
 #### Syntax
 
@@ -351,7 +352,7 @@ let age: Number = 20
 let enabled: Boolean = true
 ```
 
-Type annotations are optional in FlowScript Version 1.0.
+Type annotations are optional and informational in FlowScript Version 1.0. Variables and task parameters are dynamically evaluated.
 
 ---
 
@@ -369,7 +370,7 @@ Type annotations are optional in FlowScript Version 1.0.
 
 ## 5. Variables
 
-Variables are used to store values that can be referenced and modified throughout the execution of a workflow. Every variable is identified by a unique name (identifier) and may optionally include a type annotation.
+Variables are used to store values that can be referenced and modified throughout the execution of a workflow. Each variable is identified by a name (identifier) within an environment and may optionally include a type annotation.
 
 Variables are declared using the `let` keyword.
 
@@ -377,7 +378,7 @@ Variables are declared using the `let` keyword.
 
 ### Declaration
 
-A variable declaration creates a new variable and assigns it an initial value.
+A variable declaration binds a name in the current environment and assigns it an initial value. Redeclaring an existing name in the same environment replaces its value.
 
 #### Syntax
 
@@ -427,9 +428,9 @@ Assignment updates the value stored in the variable without creating a new varia
 
 ### Scope
 
-Variables are visible only within the block in which they are declared.
+Variables are visible in their own environment and its descendant environments. A declaration creates or replaces a binding in the current environment; it can shadow an outer variable. Assignment searches the current environment and then its parent chain for the nearest existing binding. A local declaration in a nested block is not visible to its parent.
 
-Variables declared inside a nested block are not accessible outside that block.
+Flow-level variables are visible to steps and their nested blocks. User-defined tasks instead receive an environment whose parent is the interpreter's global environment; they do not inherit the caller's local variables or the flow-level environment. Pass values explicitly as task arguments. An `on_fail` handler receives a separate child environment of the flow, not the failed step's local environment.
 
 #### Example
 
@@ -485,7 +486,7 @@ user-name
 
 FlowScript supports optional type annotations.
 
-When present, a type annotation describes the expected type of the variable and may be used by the runtime to improve validation and error reporting.
+When present, a type annotation documents the expected type. The runtime does not check the declared type against the assigned value; reassignment may also change the value's type.
 
 #### Example
 
@@ -501,7 +502,7 @@ let users: List = []
 let record: Record = {}
 ```
 
-Type annotations are optional in FlowScript Version 1.0.
+Type annotations are optional and informational in FlowScript Version 1.0. Variables and task parameters are dynamically evaluated.
 
 ---
 
@@ -524,7 +525,7 @@ Operators perform arithmetic, comparison, logical, and assignment operations on 
 
 ### 6.1 Arithmetic Operators
 
-Arithmetic operators are used with numeric values.
+Arithmetic operators are used with numeric values (excluding Booleans). `+` also concatenates two strings; mixed string/number addition and other nonnumeric arithmetic are rejected. Division by zero raises a runtime error.
 
 | Operator | Description | Example |
 |----------|-------------|---------|
@@ -547,7 +548,7 @@ let retries = retries + 1
 
 ### 6.2 Comparison Operators
 
-Comparison operators compare two values and produce a boolean result.
+Comparison operators compare two values and produce a Boolean result. `==` and `!=` use the underlying value equality rules (including cross-type equality such as `true == 1`). Ordering comparisons (`<`, `>`, `<=`, `>=`) require numeric operands, excluding Booleans.
 
 | Operator | Description |
 |----------|-------------|
@@ -572,7 +573,7 @@ if retries > 3 {
 
 ### 6.3 Logical Operators
 
-Logical operators combine or negate boolean expressions.
+Logical operators use truthiness and always return a Boolean. `and` and `or` short-circuit: the right operand is evaluated only if needed. `not` negates the operand's truthiness.
 
 | Operator | Description |
 |----------|-------------|
@@ -614,12 +615,14 @@ FlowScript evaluates expressions according to the following precedence (highest 
 
 | Precedence | Operators |
 |------------|-----------|
-| Highest | `not`, unary `-` |
+| Highest | Function calls `()`, member access `.` |
+| | `not`, unary `-` |
 | | `*`, `/` |
 | | `+`, `-` |
 | | `<`, `>`, `<=`, `>=` |
 | | `==`, `!=` |
-| Lowest | `and`, `or` |
+| | `and` |
+| Lowest | `or` |
 
 Parentheses may be used to explicitly control evaluation order.
 
@@ -721,7 +724,7 @@ count >= limit
 
 ### 7.5 Logical Expressions
 
-Logical expressions combine Boolean expressions using logical operators.
+Logical expressions combine values using logical operators and the truthiness rules in Section 10.
 
 #### Examples
 
@@ -741,12 +744,12 @@ Logical expressions evaluate to either `true` or `false`.
 
 Calling a task or built-in function is itself an expression.
 
-The return value of the function becomes the value of the expression.
+The return value of the function becomes the value of the expression. Supported call targets are named built-ins and named tasks; functions are not first-class values and method calls are not supported. The parser currently accepts some other call targets which the interpreter cannot execute reliably.
 
 #### Examples
 
 ```flowscript
-http_get("/users")
+http_get("https://jsonplaceholder.typicode.com/users")
 
 db_query("SELECT * FROM users")
 
@@ -756,7 +759,7 @@ notify("Workflow completed")
 Function calls may also appear within larger expressions.
 
 ```flowscript
-let response = http_get("/users")
+let response = http_get("https://jsonplaceholder.typicode.com/users")
 
 let success = response.status == 200
 ```
@@ -795,7 +798,7 @@ Record expressions create key-value collections.
 }
 ```
 
-Record values may contain any supported FlowScript data type.
+Record values may contain any supported FlowScript data type. The member name following a dot must be an identifier token, not a reserved keyword.
 
 ---
 
@@ -811,6 +814,19 @@ Parentheses group expressions and explicitly control evaluation order.
 
 ---
 
+### 7.10 Member Access
+
+Use `record.member` to read a field from a record. Member access may be chained when intermediate values are records.
+
+```flowscript
+let user = {"profile": {"name": "Alice"}}
+print(user.profile.name)
+```
+
+Accessing a missing member or applying member access to a non-record value raises a runtime error. Keys containing spaces or punctuation that cannot be expressed as identifiers cannot be accessed through dot notation.
+
+---
+
 ### Expression Evaluation
 
 Expressions are evaluated according to the operator precedence defined in **Section 6 – Operators**.
@@ -821,7 +837,7 @@ Complex expressions are evaluated recursively until a single value is produced.
 
 ## 8. Statements
 
-A statement represents a single executable instruction in a FlowScript program. Workflows are composed of one or more statements, which are executed sequentially by the TaskKernel runtime unless control flow modifies the execution order.
+A statement represents a single executable instruction in a FlowScript program. Within a workflow, zero or more statements may appear; they are executed sequentially by the TaskKernel runtime unless control flow modifies the execution order.
 
 Each statement performs a specific action such as declaring a variable, assigning a value, invoking a task, or controlling workflow execution.
 
@@ -829,7 +845,7 @@ Each statement performs a specific action such as declaring a variable, assignin
 
 ### 8.1 Variable Declaration Statement
 
-A variable declaration creates a new variable and assigns it an initial value.
+A variable declaration binds a name in the current environment and assigns it an initial value. Redeclaring an existing name in the same environment replaces its value.
 
 #### Syntax
 
@@ -842,7 +858,7 @@ let identifier = expression
 ```flowscript
 let retries = 3
 
-let endpoint = "/users"
+let endpoint = "https://jsonplaceholder.typicode.com/users"
 
 let response = http_get(endpoint)
 ```
@@ -878,7 +894,7 @@ A task call executes either a user-defined task or a built-in function.
 ```flowscript
 notify("Workflow started")
 
-http_get("/users")
+http_get("https://jsonplaceholder.typicode.com/users")
 
 db_insert("users", user)
 ```
@@ -886,7 +902,7 @@ db_insert("users", user)
 If the called task returns a value, it may be assigned to a variable.
 
 ```flowscript
-let response = http_get("/users")
+let response = http_get("https://jsonplaceholder.typicode.com/users")
 ```
 
 ---
@@ -913,7 +929,7 @@ return
 return response
 ```
 
-The `return` statement is valid only inside a task definition.
+The supported use of `return` is inside a task definition, including nested blocks. It exits the task immediately. A bare `return` or a task that reaches its end without returning a value produces the runtime's no-value representation (`None`). The parser currently does not enforce task-only placement; using `return` directly in a flow or step is unsupported and may produce an internal error.
 
 ---
 
@@ -950,9 +966,9 @@ Unless modified by control flow, statements are executed sequentially from top t
 For example,
 
 ```flowscript
-let response = http_get("/users")
+let response = http_get("https://jsonplaceholder.typicode.com/users")
 
-db_insert("logs", response)
+log(response)
 
 notify("Workflow completed")
 ```
@@ -960,14 +976,14 @@ notify("Workflow completed")
 The runtime executes these statements in the following order:
 
 1. Perform the HTTP request.
-2. Store the response.
+2. Record the response in the workflow log.
 3. Send the notification.
 
 ---
 
 ## 9. Blocks
 
-A block is a group of one or more statements enclosed within curly braces (`{}`).
+A block is a group of zero or more statements enclosed within curly braces (`{}`).
 
 Blocks are used to organize executable code and define the scope of variables declared within them.
 
@@ -977,7 +993,7 @@ FlowScript uses blocks to define workflow bodies, tasks, workflow steps, conditi
 
 ### Block Syntax
 
-```flowscript
+```text
 {
     statement
     statement
@@ -989,7 +1005,7 @@ FlowScript uses blocks to define workflow bodies, tasks, workflow steps, conditi
 
 ### Block Scope
 
-Variables declared inside a block are only accessible within that block.
+Local variables are accessible in their declaring environment and descendant scopes, but not in parent environments or sibling blocks. Task and failure-handler environments follow the special rules in Section 5.
 
 #### Example
 
@@ -1018,7 +1034,7 @@ In the example above:
 
 Blocks may be nested inside other blocks.
 
-Each nested block creates its own scope.
+Each executed conditional or loop block creates its own child environment.
 
 #### Example
 
@@ -1027,6 +1043,7 @@ flow user_sync {
 
     step "Fetch Users" {
 
+        let retries = 0
         if retries < 3 {
 
             log("Retrying request")
@@ -1055,6 +1072,7 @@ Blocks are used by the following language constructs:
 | `else` | Defines the alternative execution path. |
 | `while` | Defines a conditional loop. |
 | `for` | Defines an iteration block. |
+| `on_fail` | Defines step-level failure handling. |
 
 ---
 
@@ -1174,7 +1192,7 @@ let retries = 0
 
 while retries < 3 {
 
-    http_get("/health")
+    http_get("https://jsonplaceholder.typicode.com/todos/1")
 
     retries = retries + 1
 
@@ -1208,7 +1226,7 @@ let users = ["Alice", "Bob", "Charlie"]
 
 for user in users {
 
-    notify(user)
+    log(user)
 
 }
 ```
@@ -1224,11 +1242,13 @@ Control flow statements may be nested inside one another.
 #### Example
 
 ```flowscript
+let users = [{"active": true, "email": "alice@example.com"}]
+
 for user in users {
 
     if user.active {
 
-        notify(user.email)
+        log(user.email)
 
     }
 
@@ -1241,8 +1261,9 @@ Nested control flow allows workflows to express more complex execution logic whi
 
 ### Notes
 
-- Conditions must evaluate to a Boolean value.
-- Loops execute until their termination condition is met.
+- Conditions use runtime truthiness: `false`, zero, empty strings, empty lists, empty records, and the internal no-value representation are false; other ordinary values are true.
+- `for` accepts only lists. Each iteration of `for` or `while` receives a fresh child environment.
+- Loops execute until the condition or iterable is exhausted, or execution fails or exceeds a runtime limit. The default self-hosted statement budget is 100,000; it includes executed statements and loop iterations.
 - Variables declared inside a control flow block are scoped to that block.
 - Control flow constructs may contain any valid FlowScript statements.
 
@@ -1260,7 +1281,7 @@ Tasks are declared inside a `flow` definition and may be invoked from any step o
 
 ### Task Declaration
 
-Tasks are declared using the `task` keyword followed by a unique task name.
+Tasks are declared using the `task` keyword followed by a name. Use distinct task names within a flow; currently, a later definition of the same name replaces an earlier one.
 
 #### Syntax
 
@@ -1277,7 +1298,7 @@ task task_name(parameters) {
 ```flowscript
 task fetch_users() {
 
-    let response = http_get("/users")
+    let response = http_get("https://jsonplaceholder.typicode.com/users")
 
     return response
 
@@ -1295,14 +1316,12 @@ Parameters allow values to be passed into a task during execution.
 #### Example
 
 ```flowscript
-task send_email(email, message) {
-
-    notify(email, message)
-
+task send_notification(message: String) {
+    notify(message)
 }
 ```
 
-Parameters behave like local variables and are accessible only within the task body.
+Parameters behave like local variables in the task and its nested scopes. Optional parameter type annotations are accepted but not enforced. Callers must supply exactly the declared number of arguments. Duplicate parameter names should be avoided because later bindings overwrite earlier ones.
 
 ---
 
@@ -1343,14 +1362,14 @@ The returned value becomes the result of the task call.
 ```flowscript
 task fetch_status() {
 
-    return http_get("/status")
+    return http_get("https://jsonplaceholder.typicode.com/todos/1")
 
 }
 
 let status = fetch_status()
 ```
 
-If no value is returned, the task completes without producing a result.
+If no value is returned, the task produces `None` internally. There is no FlowScript `null` or `None` literal.
 
 ---
 
@@ -1358,7 +1377,7 @@ If no value is returned, the task completes without producing a result.
 
 Tasks declared within a flow are available throughout that flow.
 
-Variables declared inside a task remain local to that task and are not accessible outside its scope.
+Variables declared inside a task remain local to that invocation and its nested scopes. Tasks do not inherit the calling step's or flow's local variables; pass the needed data as arguments. Tasks are pre-registered before any executable items in their flow run, so forward calls are allowed.
 
 ---
 
@@ -1373,237 +1392,210 @@ Variables declared inside a task remain local to that task and are not accessibl
 
 ## 12. Built-in Functions
 
-FlowScript provides a collection of built-in functions for interacting with backend services and the TaskKernel runtime. These functions are implemented by the runtime and are available to every workflow without requiring additional imports or configuration.
+FlowScript provides 15 built-in functions implemented by the TaskKernel runtime. They do not require imports, but operations involving external services require the appropriate runtime configuration and access to those services.
 
-Built-in functions simplify common backend operations such as making HTTP requests, interacting with databases, publishing events, sending notifications, logging execution details, and controlling workflow execution.
+> **Execution modes:** This section describes the full self-hosted language. The public playground permits only `print`, `log`, `wait`, `retry` and restricted `http_get`, with additional security and resource limits. See the [project README](README.md) and the [frontend documentation](frontend/README.md) for playground restrictions. Use `EXECUTION_MODE=self_hosted` for trusted, self-hosted workflows.
+
+Built-ins are resolved before user-defined tasks. Their names should not be reused as task names; the current parser accepts such declarations, but calls still resolve to the built-in. Built-ins are not lexical keywords.
 
 ---
 
 ### 12.1 HTTP Operations
 
-HTTP functions allow workflows to communicate with external HTTP services.
+HTTP functions communicate with external HTTP services using complete absolute HTTP or HTTPS URLs. There is no configured base URL for relative paths.
 
-#### Supported Functions
+| Function | Arguments |
+|----------|-----------|
+| `http_get(url)` | Non-empty URL string |
+| `http_post(url, body)` | URL string and JSON-serializable body |
+| `http_put(url, body)` | URL string and JSON-serializable body |
+| `http_patch(url, body)` | URL string and JSON-serializable body |
+| `http_delete(url)` | Non-empty URL string |
+
+Each returns a record containing:
+
+| Field | Meaning |
+|-------|---------|
+| `status` | HTTP status code |
+| `body` | Parsed JSON when possible, otherwise response text |
+| `url` | Response URL |
+| `method` | HTTP method |
+
+HTTP transport failures are reported as runtime errors. Non-2xx HTTP status codes are not automatically converted to runtime errors; workflows can inspect the status and decide how to proceed. Self-hosted requests configure a 10-second HTTP client timeout.
+
+The examples use JSONPlaceholder as a demonstration API; write operations on that service are simulated rather than permanently stored.
 
 ```flowscript
-http_get(url)
+let response = http_get("https://jsonplaceholder.typicode.com/users/1")
+log(response.status)
 
-http_post(url, body)
-
-http_put(url, body)
-
-http_patch(url, body)
-
-http_delete(url)
-```
-
-#### Example
-
-```flowscript
-let users = http_get("/users")
-
-http_post("/users", {
-    "name": "Alice"
+http_post("https://jsonplaceholder.typicode.com/posts", {
+    "title": "New post",
+    "body": "Created by FlowScript",
+    "userId": 1
 })
 
-http_put("/users/1", {
-    "active": true
+http_put("https://jsonplaceholder.typicode.com/posts/1", {
+    "title": "Updated post",
+    "body": "Updated content",
+    "userId": 1
 })
 
-http_patch("/users/1", {
-    "email": "alice@example.com"
+http_patch("https://jsonplaceholder.typicode.com/posts/1", {
+    "title": "Revised title"
 })
 
-http_delete("/users/1")
+http_delete("https://jsonplaceholder.typicode.com/posts/1")
 ```
 
 ---
 
 ### 12.2 Database Operations
 
-Database functions allow workflows to interact with the configured relational database.
+Database functions use the database configured by `WORKFLOW_DB_URL`, which is distinct from TaskKernel's platform database configuration. The referenced tables and columns must exist in the workflow database.
 
-#### Supported Functions
+| Function | Arguments |
+|----------|-----------|
+| `db_query(query)` | Non-empty SQL string for a statement returning rows |
+| `db_insert(table, record)` | Table name and non-empty record of column values |
+| `db_update(table, conditions, updates)` | Table name, non-empty equality conditions and non-empty update record |
+| `db_delete(table, conditions)` | Table name and non-empty equality conditions |
+
+Mutation operations validate column names against the reflected table, construct SQLAlchemy operations, and commit each operation using its own transaction. Multiple conditions are combined with AND. A step or retry is not a transaction encompassing all its database calls.
+
+| Function | Returned record fields |
+|----------|------------------------|
+| `db_query` | `success`, `query`, `rows`, `row_count` |
+| `db_insert` | `success`, `operation`, `table`, `record`, `inserted_id`, `row_count` |
+| `db_update` | `success`, `operation`, `table`, `conditions`, `updates`, `row_count` |
+| `db_delete` | `success`, `operation`, `table`, `conditions`, `row_count` |
+
+Example (assumes a compatible `users` table in the configured workflow database):
 
 ```flowscript
-db_query(query)
-
-db_insert(table, record)
-
-db_update(table, record, updates)
-
-db_delete(table, condition)
-```
-
-#### Example
-
-```flowscript
-let user = db_query("SELECT * FROM users")
+let result = db_query("SELECT * FROM users")
+let users = result.rows
 
 db_insert("users", {
     "name": "Alice"
 })
 
-db_update("users", {
-    "id": 1
-}, {
+db_update("users", {"id": 1}, {
     "active": true
 })
 
-db_delete("users", {
-    "id": 1
-})
+db_delete("users", {"id": 1})
 ```
+
+Database operations are intended for trusted, self-hosted workflows. In particular, `db_query` executes supplied SQL; returning rows is a result requirement, not a read-only SQL security policy.
 
 ---
 
 ### 12.3 Event Operations
 
-Event functions publish messages that can be consumed by other services or workflows.
-
-#### Supported Functions
-
 ```flowscript
 publish_event(channel, message)
 ```
 
-#### Example
+Publishes a JSON-serializable message to a non-empty Redis Pub/Sub channel using the configured `REDIS_URL`.
 
 ```flowscript
-publish_event(
-    "user.created",
-    {
-        "id": 1,
-        "email": "alice@example.com"
-    }
-)
+let publication = publish_event("user.created", {
+    "id": 1,
+    "email": "alice@example.com"
+})
+log(publication.receiver_count)
 ```
 
-The underlying event system is managed by the TaskKernel runtime.
+Returns a record with `success`, `operation`, `channel`, `receiver_count` and `message`. The receiver count reports Redis subscribers reached by the publication; it is not confirmation that a subscriber processed the message. TaskKernel does not currently provide native event subscription or event-triggered workflow execution.
 
 ---
 
 ### 12.4 Notification Operations
 
-Notification functions send messages through the notification provider configured within TaskKernel.
-
-#### Supported Functions
-
 ```flowscript
 notify(message)
 ```
 
-#### Example
+Accepts exactly one non-empty string and sends it to configured Slack and/or Discord webhooks (`SLACK_WEBHOOK_URL`, `DISCORD_WEBHOOK_URL`). It does not accept an email address or select a recipient per call.
 
 ```flowscript
 notify("Workflow completed successfully")
 ```
 
-The notification destination depends on the TaskKernel runtime configuration.
+Returns no meaningful value. Missing configuration or a failed notification request produces a runtime error. If multiple providers are configured, a failure in one provider does not undo a successful delivery to another.
 
 ---
 
 ### 12.5 Runtime Functions
 
-Runtime functions provide utilities for controlling workflow execution and recording runtime information.
+#### Print
+
+```flowscript
+print("Processed", 3, "records")
+```
+
+Accepts zero or more arguments and writes their textual representations to standard output. In the execution service, the interpreter also records a built-in call event with argument details. Returns no meaningful value.
 
 #### Logging
 
 ```flowscript
-log(message)
+let entry = log("Starting user synchronization")
 ```
 
-##### Example
-
-```flowscript
-log("Starting user synchronization")
-```
-
-The `log()` function records execution information in the workflow execution logs.
-
----
+Accepts exactly one value. Non-string values are converted to readable text. The message is limited to 10,000 characters and may be truncated. Emits a user-facing log event and returns a record containing `success`, `operation`, `message` and `truncated`.
 
 #### Wait
 
 ```flowscript
-wait(seconds)
+let delay = wait(2)
 ```
 
-##### Example
+Accepts a finite, non-negative numeric duration (not a Boolean), up to 300 seconds in self-hosted mode. Blocks execution for that duration and returns a record with `success`, `operation`, `seconds` and `duration_ms`.
+
+#### Retry and failure recovery
 
 ```flowscript
-wait(5)
+flow retry_example {
+    step "Operation" {
+        let result = 1 / 0
+    } on_fail {
+        log("Operation failed")
+        retry(2)
+    }
+    step "Complete" {
+        print("Reached only after success or recovery")
+    }
+}
 ```
 
-Execution pauses for the specified duration before continuing.
+- `retry(attempts)` accepts exactly one integer from 0 to 10 in self-hosted mode and may be called only while an `on_fail` handler is executing.
+- The argument is the number of **additional attempts**, not the total attempt count. `retry(2)` permits three attempts including the first.
+- The first retry request establishes the budget. The delay between attempts is exponential (1, 2, 4, 8, 16 seconds, then capped at 30 seconds).
+- `retry()` raises an internal `RetrySignal` rather than returning a value. Statements following the retry request in the handler are not executed on that attempt.
+- Each retry executes the entire step in a fresh local environment. The failure handler also receives a fresh environment and cannot read variables local to the failed step.
+- If an attempt succeeds, execution continues. If a failure handler returns normally without requesting another retry, the step is marked recovered.
+- If the retry budget is exhausted, the failed attempt's runtime error propagates, and subsequent steps do not execute. `retry(0)` requests no additional attempts.
+- External side effects and assignments to parent-scope variables are not automatically rolled back between attempts. Retried operations should be designed with this in mind.
+- Statement-budget exhaustion and unexpected internal errors are not recoverable through ordinary step retry handling.
+
+The example above deliberately fails on every attempt to demonstrate exhaustion.
 
 ---
 
-#### Retry
+### 12.6 Return values at a glance
 
-```flowscript
-retry(attempts)
-```
+| Built-ins | Result |
+|-----------|--------|
+| HTTP operations | Response record |
+| Database operations | Result record |
+| `publish_event()` | Publication record |
+| `log()` | Logging result record |
+| `wait()` | Wait result record |
+| `notify()`, `print()` | Internal no-value representation (`None`) |
+| `retry()` | Control-flow signal, not a normal return value |
 
-##### Example
-
-```flowscript
-retry(3)
-```
-
-The `retry(attempts)` built-in is permitted only inside an
-`on_fail` handler.
-
-- The argument specifies the number of additional attempts.
-- `retry(2)` allows a maximum of three total attempts,
-  including the initial execution.
-- Retries use exponential backoff.
-- If a retry succeeds, the workflow continues normally.
-- If the retry budget is exhausted, the original runtime
-  error propagates and the workflow fails.
-- An `on_fail` handler that completes successfully without
-  requesting a retry allows the step to be marked as recovered.
-- The public playground permits a maximum of two additional retries.
-
----
-
-### Return Values
-
-Some built-in functions return values that may be assigned to variables.
-
-#### Example
-
-```flowscript
-let response = http_get("/users")
-
-let users = db_query("SELECT * FROM users")
-```
-
-Other built-in functions perform an action without returning a value.
-
-Examples include:
-
-- `http_post()`
-- `http_put()`
-- `http_patch()`
-- `http_delete()`
-- `db_insert()`
-- `db_update()`
-- `db_delete()`
-- `publish_event()`
-- `notify()`
-- `log()`
-- `wait()`
-- `retry()`
-
----
-
-### Notes
-
-- Built-in functions are available to every FlowScript workflow.
-- Built-in functions are implemented by the TaskKernel runtime.
-- Built-in function names are reserved and cannot be redefined.
-- Runtime behavior is described further in **Section 13 – Runtime Model**.
+Records can be assigned to variables and read using member access. Tasks and built-ins may be called as standalone expression statements when their return values are not needed.
 
 ---
 
@@ -1641,7 +1633,7 @@ Execution state includes:
 - Runtime metadata
 - Execution status
 
-The execution state exists only for the lifetime of the workflow execution.
+In-memory variables, scopes and task context exist only for the lifetime of the execution. In the TaskKernel execution service, execution status, timestamps, error metadata and structured logs are persisted to PostgreSQL and can be retrieved after completion.
 
 ---
 
@@ -1652,9 +1644,9 @@ Unless modified by control flow statements, FlowScript executes statements seque
 For example,
 
 ```flowscript
-let response = http_get("/users")
+let response = http_get("https://jsonplaceholder.typicode.com/users")
 
-db_insert("logs", response)
+log(response)
 
 notify("Workflow completed")
 ```
@@ -1662,7 +1654,7 @@ notify("Workflow completed")
 Execution occurs in the following order:
 
 1. Perform the HTTP request.
-2. Store the response in the database.
+2. Record the response in the workflow log.
 3. Send the notification.
 
 ---
@@ -1687,7 +1679,7 @@ Each workflow execution is independent.
 
 Variables, execution state, and runtime information created during one execution are not shared with other workflow executions.
 
-This allows multiple workflows to execute without affecting one another.
+This isolates interpreter-local state, not external side effects. Concurrent executions may interact with the same databases, APIs or Redis channels. Steps and retries are not automatically transactional across those services. Flows within one script have separate flow environments and task registries.
 
 ---
 
@@ -1743,8 +1735,8 @@ A workflow consists of the following components:
 
 - A `flow` declaration.
 - Zero or more task definitions.
-- One or more workflow steps.
-- Executable statements contained within workflow steps.
+- Zero or more workflow steps.
+- Zero or more executable statements, either directly inside the flow or inside its steps.
 
 The following illustrates the typical organization of a FlowScript program.
 
@@ -1778,7 +1770,7 @@ flow workflow_name {
 
 A `flow` represents the top-level executable unit of a FlowScript program.
 
-Each workflow has a unique name and serves as the entry point for execution.
+Each workflow has a name. Distinct names are recommended for readability; uniqueness is not currently enforced. All flows in a file are executed in source order unless an unhandled error stops execution.
 
 #### Example
 
@@ -1796,14 +1788,14 @@ flow user_import {
 
 Tasks define reusable units of logic that may be invoked multiple times within the same workflow.
 
-Task definitions are declared before they are used by workflow steps.
+Task definitions may appear before or after their call sites within the same flow; the runtime registers all tasks before executing any flow items.
 
 #### Example
 
 ```flowscript
 task fetch_users() {
 
-    return http_get("/users")
+    return http_get("https://jsonplaceholder.typicode.com/users")
 
 }
 ```
@@ -1814,7 +1806,7 @@ task fetch_users() {
 
 Steps divide a workflow into logical execution stages.
 
-Each step groups related operations and provides meaningful checkpoints for execution logging and debugging.
+Each step groups related operations and provides logical checkpoints for execution logging and debugging. These are not durable resume or rollback checkpoints.
 
 #### Example
 
@@ -1834,8 +1826,8 @@ When a workflow is executed, TaskKernel processes its contents in the following 
 
 1. The workflow is initialized.
 2. Task definitions become available for invocation.
-3. Workflow steps are executed sequentially from top to bottom.
-4. Statements within each step are executed according to the language's execution rules.
+3. Flow-level statements and steps are executed in source order; task declarations are skipped after registration.
+4. Each step executes in its own environment; its optional `on_fail` handler may recover or retry it.
 
 ---
 
@@ -1854,144 +1846,77 @@ Although formatting is flexible, maintaining a consistent structure improves rea
 
 ## 15. Formal Grammar (EBNF)
 
-This section defines the formal syntax of **FlowScript Version 1.0** using **Extended Backus–Naur Form (EBNF)**. The grammar serves as the authoritative reference for the FlowScript parser and specifies the valid syntactic structure of FlowScript programs.
-
-The recursive descent parser implemented by **TaskKernel** follows the grammar defined in this section. Any FlowScript source code accepted by the parser must conform to these rules.
+The following EBNF describes the token-level syntax recognized by the current recursive-descent parser. Spaces, tabs, carriage returns and comment text are discarded by the lexer, outside strings. Newlines remain explicit tokens. Runtime semantic restrictions (for example, where `return` may be used and which call targets are executable) are described separately.
 
 ```ebnf
-(* ========================================================== *)
-(* FlowScript Formal Grammar (EBNF) — Version 1.0             *)
-(* ========================================================== *)
+program        := flow_def+ EOF
 
-
-(* ===================== PROGRAM STRUCTURE ===================== *)
-
-program        := flow_def+
-
-flow_def       := "flow" IDENTIFIER "{" NEWLINE
-                   (step_def | task_def | statement)*
-                   "}" NEWLINE
+flow_def       := "flow" IDENTIFIER "{" NL*
+                   ((step_def | task_def | statement) NL*)*
+                   "}" NL*
 
 step_def       := "step" STRING block on_fail_clause?
-
 task_def       := "task" IDENTIFIER "(" params? ")" block
-
 on_fail_clause := "on_fail" block
 
-
-(* ===================== STATEMENTS ===================== *)
-
-statement      := let_stmt
+statement      := NL* (let_stmt
                  | assign_stmt
                  | if_stmt
                  | while_stmt
                  | for_stmt
                  | return_stmt
-                 | expr_stmt
+                 | expr_stmt)
 
-let_stmt       := "let" IDENTIFIER (":" IDENTIFIER)? "=" expression NEWLINE
-
-assign_stmt    := IDENTIFIER "=" expression NEWLINE
-
-if_stmt        := "if" expression block
-                   ("else" block)?
-
+let_stmt       := "let" IDENTIFIER (":" IDENTIFIER)? "=" expression NL
+assign_stmt    := IDENTIFIER "=" expression NL
+if_stmt        := "if" expression block ("else" block)?
 while_stmt     := "while" expression block
-
 for_stmt       := "for" IDENTIFIER "in" expression block
-
-return_stmt    := "return" expression? NEWLINE
-
-expr_stmt      := expression NEWLINE
-
-block          := "{" NEWLINE
-                   statement*
-                   "}" NEWLINE
-
-
-(* ===================== EXPRESSIONS ===================== *)
+return_stmt    := "return" expression? NL
+expr_stmt      := expression NL
+block          := "{" NL* (statement NL*)* "}" NL*
 
 expression     := logical_or
+logical_or     := logical_and ("or" logical_and)*
+logical_and    := equality ("and" equality)*
+equality       := comparison (("==" | "!=") comparison)*
+comparison     := term (("<" | ">" | "<=" | ">=") term)*
+term           := factor (("+" | "-") factor)*
+factor         := unary (("*" | "/") unary)*
+unary          := ("not" | "-") unary | call
+call           := primary (("." IDENTIFIER) | ("(" arguments? ")"))*
 
-logical_or     := logical_and
-                  ("or" logical_and)*
+primary        := NUMBER | STRING | "true" | "false" | IDENTIFIER
+                 | "(" expression ")" | list_literal | record_literal
 
-logical_and    := equality
-                  ("and" equality)*
+arguments      := expression ("," expression)*
 
-equality       := comparison
-                  (("==" | "!=") comparison)*
+list_literal   := "[" NL* (expression ("," NL* expression)*)? NL* "]"
+record_literal := "{" NL* (field ("," NL* field)*)? NL* "}"
+field          := STRING ":" expression
 
-comparison     := term
-                  (("<" | ">" | "<=" | ">=") term)*
+params         := param ("," param)*
+param          := IDENTIFIER (":" IDENTIFIER)?
 
-term           := factor
-                  (("+" | "-") factor)*
-
-factor         := unary
-                  (("*" | "/") unary)*
-
-unary          := ("not" | "-") unary
-                 | call
-
-call           := primary
-                  (("." IDENTIFIER) | ("(" arguments? ")"))*
-
-primary        := NUMBER
-                 | STRING
-                 | "true"
-                 | "false"
-                 | IDENTIFIER
-                 | "(" expression ")"
-                 | list_literal
-                 | record_literal
-
-arguments      := expression
-                  ("," expression)*
-
-
-(* ===================== COLLECTION LITERALS ===================== *)
-
-list_literal   := "["
-                  (expression ("," expression)*)?
-                  "]"
-
-record_literal := "{"
-                  (STRING ":" expression
-                  ("," STRING ":" expression)*)?
-                  "}"
-
-
-(* ===================== PARAMETERS ===================== *)
-
-params         := param
-                  ("," param)*
-
-param := IDENTIFIER (":" IDENTIFIER)?
-
-
-(* ===================== LEXICAL STRUCTURE ===================== *)
-
-IDENTIFIER     := LETTER
-                  (LETTER | DIGIT | "_")*
-
-NUMBER         := DIGIT+
-                  ("." DIGIT+)?
-
-STRING         := '"'
-                  (any character except '"')*
-                  '"'
-
-LETTER         := "a".."z"
-                 | "A".."Z"
-
-DIGIT          := "0".."9"
-
-COMMENT        := "#"
-                  (any character except NEWLINE)*
+IDENTIFIER     := (LETTER | "_") (ALNUM | "_")*
+NUMBER         := DIGIT+ ("." DIGIT+)?
+STRING         := '"' (any character except '"')* '"'
+COMMENT        := "#" (any character except NL)*
+NL             := newline token
+EOF            := end-of-input token
 ```
 
-The grammar presented above defines the complete syntax supported by **FlowScript Version 1.0**. It serves as the reference specification for the language and guides the implementation of the FlowScript lexer, recursive descent parser, and interpreter within the TaskKernel runtime.
+`LETTER`, `ALNUM` and `DIGIT` represent the lexer character classifications (`isalpha()`, `isalnum()` and `isdigit()` respectively); these checks are Unicode-aware. Numeric literals must also be convertible to Python numeric values. Reserved keywords are emitted as keyword tokens, not identifiers.
+
+Important parser details:
+
+- The lexer emits a newline after a standalone comment if the source contains one. The current parser requires the first token to be `flow`; initial newline tokens are not skipped.
+- Blank lines are skipped within workflow bodies, including between items and before closing braces. Closing braces do not require a following newline.
+- Simple statements require a newline, but blocks may contain zero statements.
+- Commas may not be trailing commas in lists, records, argument lists or parameter lists.
+- Newlines are supported in list and record literals as specified above, but not freely inside parenthesized expressions, call argument lists or task parameter lists.
+- The postfix call grammar is more permissive than supported runtime calls: only named tasks and built-ins are valid executable call targets. `return` is supported inside tasks only; the parser does not yet enforce this constraint.
+- Type annotations are optional identifiers, not runtime type constraints.
 
 ---
 
@@ -2046,10 +1971,10 @@ Examples include:
 #### Example
 
 ```flowscript
-let response = http_get("/invalid-endpoint")
+let result = 10 / 0
 ```
 
-If the HTTP request cannot be completed successfully, the runtime reports a runtime error.
+Division by zero raises a runtime error. HTTP transport failures also raise errors, but ordinary non-2xx HTTP responses are returned as records; inspect `response.status` to decide how to handle them.
 
 ---
 
@@ -2073,9 +1998,7 @@ Providing precise diagnostics helps identify the location and cause of an error 
 
 If a syntax error is encountered, workflow execution is terminated before interpretation begins.
 
-If a runtime error occurs during execution, the current workflow execution is stopped and the error is reported by the TaskKernel runtime.
-
-Future versions of FlowScript may introduce additional error recovery mechanisms and configurable failure handling.
+Unhandled runtime errors stop the workflow and are reported by TaskKernel. A step with an `on_fail` block can instead recover from a FlowRuntimeError or request a retry. See Section 12.5 for retry semantics. A successfully completed handler without a retry request marks the step recovered and lets the workflow continue. If the handler fails, retry requests exhaust the permitted budget, or the statement budget is exceeded, the workflow fails. Unexpected internal exceptions are not treated as recoverable step errors. Syntax errors occur before any workflow executes.
 
 ---
 
@@ -2083,7 +2006,7 @@ Future versions of FlowScript may introduce additional error recovery mechanisms
 
 FlowScript Version 1.0 is intentionally designed as a focused domain-specific language (DSL) for backend workflow automation. To keep the language simple, predictable, and easy to implement, several features commonly found in general-purpose programming languages are intentionally excluded.
 
-The absence of these features is a deliberate design decision rather than a limitation of the language.
+The language deliberately remains small; the following features are currently unsupported.
 
 ---
 
@@ -2093,7 +2016,7 @@ The following features are **not supported** in FlowScript Version 1.0:
 
 - Classes and object-oriented programming
 - Modules and import statements
-- Exception handling (`try`, `catch`, `finally`)
+- General-purpose exception handling (`try`, `catch`, `finally`); step-level `on_fail` is supported
 - Lambda or anonymous functions
 - User-defined operators
 - Operator overloading
@@ -2102,7 +2025,12 @@ The following features are **not supported** in FlowScript Version 1.0:
 - User-defined data types
 - Multi-line comments
 - Asynchronous language constructs (`async` / `await`)
-- Concurrency primitives
+- Concurrency primitives inside scripts
+- First-class functions, method calls and closures
+- List indexing, slicing and collection mutation syntax
+- Runtime type-annotation enforcement and a null literal
+- Native event subscriptions or event-triggered workflow scheduling
+- Automatic transaction rollback across workflow steps or retry attempts
 
 ---
 
@@ -2130,74 +2058,83 @@ The inclusion of a feature in future versions is not guaranteed.
 
    ---
 
-## 18. Complete Example
+## 18. Complete Examples
 
-The following example demonstrates a complete FlowScript workflow that interacts with backend services through the TaskKernel runtime.
+### 18.1 Workflow execution and recovery
 
-The workflow retrieves user data from an HTTP service, stores execution information in a database, publishes an event, and sends a notification after successful execution.
+This complete example demonstrates tasks, flow-level variables, record access, loops, step-level recovery and output without depending on external services.
 
 ```flowscript
-flow user_import {
-
-    task fetch_users() {
-
-        log("Fetching users from API")
-
-        let response = http_get("/users")
-
-        return response
-
+flow order_processing {
+    task calculate_total(price: Number, quantity: Number) {
+        return price * quantity
     }
 
-    step "Fetch Users" {
+    let orders = [{"price": 25, "quantity": 2}, {"price": 10, "quantity": 3}]
+    let total = 0
 
-        let users = fetch_users()
-
-        if users.status == 200 {
-
-            db_insert("execution_logs", {
-                "step": "Fetch Users",
-                "status": "Success"
-            })
-
-            publish_event(
-                "user.import.completed",
-                users
-            )
-
-            notify("User import completed successfully")
-
+    step "Calculate totals" {
+        for order in orders {
+            total = total + calculate_total(order.price, order.quantity)
         }
-        else {
-
-            notify("User import failed")
-
-        }
-
+        print("Total:", total)
     }
 
+    step "Optional operation" {
+        let result = 1 / 0
+    } on_fail {
+        log("Optional operation failed; continuing")
+    }
+
+    step "Complete" {
+        print("Workflow completed")
+    }
 }
 ```
 
-### Workflow Overview
+The first step calculates a total of 80. The second step intentionally raises a runtime error; its handler completes successfully, marking that step recovered. The final step still executes, demonstrating the difference between a recovered error and an unhandled failure.
 
-The workflow above performs the following operations:
+### 18.2 Self-hosted backend integration
 
-1. Defines a workflow named `user_import`.
-2. Declares a reusable task named `fetch_users`.
-3. Retrieves user data using an HTTP request.
-4. Stores execution information in the database.
-5. Publishes an event for downstream systems.
-6. Sends a notification indicating the workflow result.
+The next example demonstrates HTTP, database operations, Redis Pub/Sub and notifications. It requires a reachable HTTP service, a configured `WORKFLOW_DB_URL` with a `users` table accepting the columns `external_id`, `name` and `email`, configured `REDIS_URL`, and at least one notification webhook. These are example application tables, not the TaskKernel platform's execution-log tables.
 
-This example demonstrates the overall structure of a FlowScript program and illustrates how workflow logic is expressed using the language constructs defined throughout this specification.
+```flowscript
+flow user_import {
+    task fetch_user() {
+        return http_get("https://jsonplaceholder.typicode.com/users/1")
+    }
+
+    step "Fetch and import user" {
+        let response = fetch_user()
+
+        if response.status == 200 {
+            let user = response.body
+            let inserted = db_insert("users", {
+                "external_id": user.id,
+                "name": user.name,
+                "email": user.email
+            })
+
+            publish_event("user.import.completed", {"id": user.id})
+            notify("User import completed")
+            log(inserted.row_count)
+        } else {
+            log("User import skipped: unexpected HTTP status")
+        }
+    }
+}
+```
+
+The database write, event publication and notification are separate operations, not an atomic transaction. This example does not retry mutations or promise exactly-once insertion. A non-200 response is explicitly logged and skipped; an unhandled runtime error fails the workflow.
+
+The integration example is syntactically valid but successful execution depends on the stated external configuration and service availability.
 
 ---
 
-## Conclusion
+## 19. Conclusion
 
 FlowScript Version 1.0 is a domain-specific scripting language designed for backend workflow automation within the TaskKernel platform. It provides a concise and readable way to define workflows that interact with backend services through a consistent set of language constructs and built-in operations.
 
 This specification defines the syntax, execution model, and language features supported in FlowScript Version 1.0. It serves as the primary reference for the implementation of the FlowScript lexer, recursive descent parser, interpreter, and TaskKernel runtime.
 
-As the implementation evolves, this document will be updated to reflect the capabilities of the language. The specification remains the authoritative source for the design and behavior of FlowScript.
+As the implementation evolves, this document will be updated to reflect the capabilities of the language. The specification distinguishes supported language behavior from current implementation limitations and will be kept synchronized with the runtime.
