@@ -329,7 +329,39 @@ Manual integration checks during development covered local execution, visitor is
 
 ## Deployment status
 
-The backend and static frontend have been configured on an Azure Ubuntu VM using Docker Compose and Nginx. Internal backend and Nginx health checks and a queued workflow execution have been verified during deployment. The VM-specific production Compose override and Nginx configuration were created on the server; they are not included in the current repository. Public HTTPS access remains pending domain registration, TLS configuration, and final browser testing. There is no public demo URL or demo video linked yet.
+**Status:** Live and publicly accessible.
+
+**Live Demo:** [TaskKernel Playground](https://taskkernel.malaysiawest.cloudapp.azure.com)
+
+TaskKernel is deployed on a Microsoft Azure Ubuntu VM using Docker Compose and Nginx as a reverse proxy. The React frontend is served through Nginx, while the FastAPI backend, Celery worker, PostgreSQL, and Redis run in Docker containers.
+
+### Deployment infrastructure
+
+- Microsoft Azure Virtual Machine (Malaysia West)
+- Docker Compose for backend service orchestration
+- Nginx reverse proxy and static frontend hosting
+- Azure-provided DNS hostname
+- HTTPS with Let's Encrypt TLS certificates
+- Automatic certificate renewal through Certbot
+- Restricted network access with Azure Network Security Groups
+- Secure visitor cookies and trusted reverse proxy configuration
+
+### Deployment verification
+
+The following checks have been completed:
+
+- Public HTTPS accessibility and HTTP-to-HTTPS redirection
+- PostgreSQL and Redis health checks
+- Successful workflow execution through the deployed playground
+- Runtime failure handling and retry execution
+- Visitor isolation across independent browser sessions
+- Rate-limit enforcement and recovery
+- Desktop and mobile browser accessibility
+- TLS certificate renewal dry run
+
+The VM-specific production Compose override and Nginx configuration are maintained on the deployment server and are not currently included in the repository.
+
+The deployment is intended for demonstration and portfolio purposes. Comprehensive production load testing and security auditing have not been performed.
 
 ## Current limitations
 
