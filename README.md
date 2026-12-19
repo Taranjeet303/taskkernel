@@ -8,6 +8,10 @@ Built to explore programming language design, asynchronous task processing, fail
 
 [Language reference](GRAMMAR.md) · [Examples](examples/) · [Engineering concepts](#engineering-concepts-demonstrated) · [Getting started](#getting-started) · [API](#api-reference)
 
+**[Live Demo](https://taskkernel.malaysiawest.cloudapp.azure.com)**
+
+![TaskKernel Homepage](docs/screenshots/homepage.png)
+
 ## Key features
 
 - **Custom language runtime:** Handwritten lexer, parser, abstract syntax tree (AST), and interpreter with variables, expressions, reusable tasks, loops, conditions, and scoped environments.
@@ -17,6 +21,33 @@ Built to explore programming language design, asynchronous task processing, fail
 - **Interactive playground:** Monaco code editor with FlowScript syntax highlighting, examples, `.flow` import/export, real recorded output, logs, traces, execution history, and source error highlighting after failed executions.
 - **Restricted playground mode:** Anonymous visitor isolation, built-in allowlisting, request and execution limits, and queue admission controls.
 - **Containerized backend:** Docker Compose services for the API, worker, PostgreSQL, Redis, and database migrations.
+
+## Screenshots
+
+### Interactive Playground
+Write and execute FlowScript workflows directly in the browser.
+
+![Playground](docs/screenshots/playground.png)
+
+### Execution Trace
+Inspect step-level execution, structured events and operation durations.
+
+![Execution Trace](docs/screenshots/execution-trace.png)
+
+### Error and Failure Handling
+Inspect workflow failures and runtime diagnostics.
+
+![Error Handling](docs/screenshots/error.png)
+
+### Execution History
+Browse previous executions and inspect their results.
+
+![Execution History](docs/screenshots/execution-history.png)
+
+### API Documentation
+Interactive REST API documentation powered by FastAPI and Swagger UI.
+
+![Swagger Documentation](docs/screenshots/api-docs.png)
 
 ## FlowScript in action
 
