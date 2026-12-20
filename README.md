@@ -8,7 +8,12 @@ Built to explore programming language design, asynchronous task processing, fail
 
 [Language reference](GRAMMAR.md) · [Examples](examples/) · [Engineering concepts](#engineering-concepts-demonstrated) · [Getting started](#getting-started) · [API](#api-reference)
 
-**[Live Demo](https://taskkernel.malaysiawest.cloudapp.azure.com)**
+**Live Demo:** [Explore TaskKernel](https://taskkernel.malaysiawest.cloudapp.azure.com)
+
+**Video Walkthrough:** [Watch TaskKernel in Action](https://youtu.be/XtFgVLZYkR4)
+
+[![TaskKernel Video Demonstration](https://img.youtube.com/vi/XtFgVLZYkR4/maxresdefault.jpg)](https://youtu.be/XtFgVLZYkR4)
+
 
 ![TaskKernel Homepage](docs/screenshots/homepage.png)
 
